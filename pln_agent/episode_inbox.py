@@ -11,7 +11,9 @@ config/episode_inbox.json `inbox_prefix`; `import_inbox` turns each into an asse
   16:9 cut, the English and Spanish .srt and Gemini's per-platform ideas are kept in `probe.episode`.
 
 The asset id is the same one an ops clip import would give the clip (ops_sources.clip_asset_id), and the ops import
-skips pipeline clips (`ep-` ids), so a highlight never arrives twice. Idempotent: importing again changes nothing.
+skips pipeline clips (`ep-` ids), so a highlight never arrives twice. A clip the ops import brought in before that
+guard (the master, names withheld, the agent's own crop and captions) is upgraded in place to the episode version and
+reported as `upgraded`, so the worker re-drafts its unlocked posts. Idempotent: importing again changes nothing.
 """
 from __future__ import annotations
 
@@ -101,7 +103,7 @@ def import_inbox(db: DB, bucket: str | None = None, lister=_s3_list, reader=_s3_
     if not bucket:
         raise EpisodeInboxError("needs PLN_RENDER_BUCKET")
     pol = policy()
-    added, skipped = [], []
+    added, upgraded, skipped = [], [], []
     for side in (k for k in lister(bucket, pol["inbox_prefix"]) if k.endswith(".json")):
         try:
             meta = json.loads(reader(bucket, side))
@@ -111,7 +113,8 @@ def import_inbox(db: DB, bucket: str | None = None, lister=_s3_list, reader=_s3_
         if meta.get("schema") != SCHEMA or not meta.get("id") or not (meta.get("media") or {}).get("vertical"):
             skipped.append({"key": side, "why": "not an episode clip sidecar (schema, id or vertical missing)"})
             continue
-        if db.get("assets", "asset_id", clip_asset_id(meta["id"])):
+        existing = db.get("assets", "asset_id", clip_asset_id(meta["id"]))
+        if existing and is_episode_asset(existing):
             continue
         transcript = []
         en = (meta.get("media") or {}).get("srt_en")
@@ -121,9 +124,20 @@ def import_inbox(db: DB, bucket: str | None = None, lister=_s3_list, reader=_s3_
             except Exception:  # noqa: BLE001  captions are already burned in; the transcript is a nice-to-have
                 transcript = []
         row = asset_row(meta, bucket, pol, transcript)
+        if existing:  # brought in earlier from the ops clip library: becomes the episode version
+            db.update("assets", "asset_id", row["asset_id"], {k: v for k, v in row.items() if k != "asset_id"})
+            db.audit(actor, "asset_upgraded", "assets", row["asset_id"],
+                     {"source": "episode-inbox", "sidecar": side, "was": str(existing.get("provenance", ""))[:120]})
+            upgraded.append(row["asset_id"])
+            continue
         db.insert("assets", row, upsert_key="asset_id")
         db.audit(actor, "asset_ingested", "assets", row["asset_id"], {"source": "episode-inbox", "sidecar": side})
         added.append(row["asset_id"])
-    if added or skipped:
-        db.audit(actor, "episode_inbox_imported", "assets", "", {"added": len(added), "skipped": skipped[:20]})
-    return {"added": added, "skipped": skipped}
+    if added or upgraded or skipped:
+        db.audit(actor, "episode_inbox_imported", "assets", "",
+                 {"added": len(added), "upgraded": len(upgraded), "skipped": skipped[:20]})
+    return {"added": added, "upgraded": upgraded, "skipped": skipped}
+
+
+def is_episode_asset(asset: dict) -> bool:
+    return str(asset.get("provenance") or "").startswith("PLN-owned master")

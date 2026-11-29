@@ -69,6 +69,8 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
         try:  # highlights from the pln-fast-aws episode pipeline (pln_agent/episode_inbox.py)
             from . import episode_inbox
             out["episode_inbox"] = episode_inbox.import_inbox(db, actor="worker")
+            for aid in out["episode_inbox"].get("upgraded") or []:  # re-draft from the captioned vertical
+                generate_pack(db, aid, settings, actor="worker")  # approved/scheduled/published posts stay locked
         except Exception as e:  # noqa: BLE001
             out["episode_inbox"] = {"error": str(e)[:200]}
     try:  # follower history can't be fetched after the fact: one snapshot a day for the priority accounts

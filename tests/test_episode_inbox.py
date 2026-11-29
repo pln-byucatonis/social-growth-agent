@@ -80,6 +80,25 @@ class EpisodeInboxTests(unittest.TestCase):
         self.assertEqual(a["moments"], [{"start": 0.0, "end": 35.0, "label": "First Ever CarJitsu Armbar", "kind": "payoff"}])
 
 
+class UpgradeOpsImportedClipTests(unittest.TestCase):
+    def test_an_ops_library_copy_is_upgraded_once_in_place(self):
+        db, _ = make(packs=False)
+        aid = clip_asset_id("ep-carjitsu-20-h1")
+        old = episode_inbox.asset_row(SIDE, "pln-dam", episode_inbox.policy(), [])
+        old.update({"provenance": "Ops clip library (pln fast aws tagger): master CarJitsu Championship",
+                    "media_path": "s3://plnfaststack-source/master.mp4", "people_verified": False, "flags": {}, "probe": {}})
+        db.insert("assets", old, upsert_key="asset_id")
+        r = episode_inbox.import_inbox(db, "pln-dam", lister, reader)
+        self.assertEqual(r["upgraded"], [aid])
+        self.assertNotIn(aid, r["added"])
+        a = db.get("assets", "asset_id", aid)
+        self.assertTrue(episode_inbox.is_episode_asset(a))
+        self.assertEqual(a["media_path"], "s3://pln-dam/" + SIDE["media"]["vertical"])
+        self.assertTrue(a["people_verified"] and media.captions_burned_in(a) and a["flags"].get("gambling"))
+        again = episode_inbox.import_inbox(db, "pln-dam", lister, reader)
+        self.assertEqual((again["added"], again["upgraded"]), ([], []))
+
+
 class OpsImportSkipsPipelineClipsTests(unittest.TestCase):
     class Ops:
         def __init__(self):
