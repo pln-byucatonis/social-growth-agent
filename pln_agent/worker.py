@@ -91,6 +91,11 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
             out["event_packs"] = event_packs.run(db, settings)
         except Exception as e:  # noqa: BLE001
             out["event_packs"] = {"error": str(e)[:200]}
+        try:  # athletes' handles from the ops portal, for tagging confirmed athletes (pln_agent/talent_handles.py)
+            from . import talent_handles
+            out["talent_handles"] = talent_handles.refresh(db)
+        except Exception as e:  # noqa: BLE001
+            out["talent_handles"] = {"error": str(e)[:200]}
         try:  # weekly: which angles win on each account, for the writers (pln_agent/learning.py)
             from . import learning
             out["learning"] = learning.refresh(db)
