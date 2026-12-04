@@ -289,6 +289,114 @@ class SampleMediaTests(unittest.TestCase):
         self.assertTrue(self.db.all("variants", "asset_id=?", [r["asset_id"]]))
 
 
+class MasterDownloadTests(unittest.TestCase):
+    """An S3 master is read once: downloaded to a temp file that every pass reads, then deleted. URL mode is the fallback."""
+
+    def setUp(self):
+        import functools
+        import http.server
+        import threading
+        self.db, self.s = make(packs=False)
+        self.gets = []
+        gets = self.gets
+
+        class Handler(http.server.SimpleHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                gets.append(self.path)
+                try:
+                    super().do_GET()
+                except (BrokenPipeError, ConnectionResetError):  # the client hung up at the cap
+                    pass
+
+            def log_message(self, *a):
+                pass
+
+        handler = functools.partial(Handler, directory=str(Path(SAMPLE).parent))
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/{Path(SAMPLE).name}?X-Amz-Signature=abc"
+        self.m = clipper.register(self.db, "s3://bucket/PLNstudio/carjitsu_master.mp4", "carjitsu", "CarJitsu Fall Card", None,
+                                  {"pln_owned": True})
+
+    def run_analyse(self, **kw):
+        seen = []
+
+        def note(name, fn):
+            def f(src, *a):
+                seen.append((name, src, Path(src).exists() if not clipper._is_url(src) else None))
+                return fn(src, *a)
+            return f
+        r = clipper.analyse(self.db, self.m["master_id"], resolve=lambda p: self.url,
+                            probe_fn=note("probe", clipper.duration_of), loud_fn=note("loud", clipper.loudness),
+                            scene_fn=note("scene", lambda s: clipper.scenes(s, POL)),
+                            survey_fn=lambda db, b, src, c: (seen.append(("survey", src, None)), survey_all_readable(db, b, src, c))[1],
+                            **kw)
+        return r, seen
+
+    @unittest.skipUnless(HAS_FFMPEG, "needs ffmpeg")
+    def test_url_master_downloads_once_and_every_pass_reads_the_local_copy(self):
+        r, seen = self.run_analyse()
+        self.assertEqual(len(self.gets), 1, "one read of the master over the network")
+        srcs = {src for _, src, _ in seen}
+        self.assertEqual(len(srcs), 1, seen)
+        local = srcs.pop()
+        self.assertFalse(clipper._is_url(local))
+        self.assertTrue(all(exists for _, _, exists in seen if exists is not None))
+        self.assertEqual([n for n, *_ in seen], ["probe", "loud", "scene", "survey"])
+        self.assertFalse(Path(local).exists(), "the temp copy is removed afterwards")
+        self.assertFalse(Path(local).parent.exists())
+        self.assertEqual(r["read_from"], "local copy")
+        self.assertAlmostEqual(r["duration_s"], 30.1, delta=0.5)
+        self.assertGreater(r["loudness_points"], 100)
+        self.assertGreater(r["candidates"], 0)
+
+    @unittest.skipUnless(HAS_FFMPEG, "needs ffmpeg")
+    def test_over_the_cap_falls_back_to_reading_the_url(self):
+        from unittest import mock
+        with mock.patch.object(clipper, "policy", lambda: {**POL, "master_download_max_gb": 0.000001}):
+            r, seen = self.run_analyse()
+        self.assertEqual({src for _, src, _ in seen}, {self.url})
+        self.assertTrue(r["read_from"].startswith("url (download failed"), r["read_from"])
+        self.assertIn("download cap", r["read_from"])
+        self.assertAlmostEqual(r["duration_s"], 30.1, delta=0.5)
+
+    def test_temp_copy_is_removed_when_a_pass_fails(self):
+        made = []
+
+        def fetch(url, cap, dest):
+            p = Path(__import__("tempfile").mkdtemp(prefix="pln-master-test-")) / "master"
+            p.write_bytes(b"x")
+            made.append(p)
+            return p
+
+        def boom(src):
+            raise RuntimeError("probe exploded")
+        with self.assertRaises(RuntimeError):
+            clipper.analyse(self.db, self.m["master_id"], resolve=lambda p: self.url, fetch=fetch, probe_fn=boom)
+        self.assertFalse(made[0].parent.exists())
+
+    def test_download_stops_at_the_cap_without_content_length_and_leaves_nothing(self):
+        import io
+        import tempfile
+
+        class Resp(io.BytesIO):
+            headers: dict = {}
+
+        dest = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, dest, True)
+        with self.assertRaises(clipper.ClipperError):
+            clipper.download_master("http://x/m.mp4", 10, dest, opener=lambda u, timeout: Resp(b"y" * (clipper.DOWNLOAD_CHUNK + 1)))
+        self.assertEqual(os.listdir(dest), [])
+        p = clipper.download_master("http://x/m.mp4", 100, dest, opener=lambda u, timeout: Resp(b"z" * 50))
+        self.assertEqual(p.read_bytes(), b"z" * 50)
+
+    def test_local_masters_are_read_in_place(self):
+        src, tmp, note = clipper._local_copy(SAMPLE, POL)
+        self.assertEqual((src, tmp, note), (SAMPLE, None, ""))
+
+
 class InboxAndRunnerTests(unittest.TestCase):
     def setUp(self):
         self.db, self.s = make(packs=False)

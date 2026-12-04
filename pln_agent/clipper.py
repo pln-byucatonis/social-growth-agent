@@ -4,7 +4,10 @@
    longer than config/clipper.json `master_min_duration_s`), an episode sidecar that names its full master
    (`media.master`, `master_path`, or an s3:// `master`), or the "Clip this" form on the Clipper page. Every master
    has its own asset (flagged `probe.clip_master`, never drafted whole) that carries the rights the children inherit.
-2. Detector (runner step). Cheap signals first, read from the master once each: momentary loudness (FFmpeg ebur128:
+2. Detector (runner step). A master in S3 is downloaded once to a temp file (streamed to disk, capped by config
+   `master_download_max_gb`, removed afterwards) and every pass below reads that local copy; if the download fails or
+   the master is too big for the cap or the free disk, the passes read the presigned URL instead, as before.
+   Cheap signals first, read from the master once each: momentary loudness (FFmpeg ebur128:
    crowd and commentary spikes above the master's median), scene-cut density (ingest.detect_scenes) and transcript
    keywords (the brand's scout taxonomy plus config `keywords`: KO, tap, ace, hole-in-one, crash, record...). Those make
    a per-second curve; its peaks become windows of 8-45 s with a lead-in, never overlapping each other or a moment
@@ -26,12 +29,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import shutil
 import statistics
 import subprocess
 import tempfile
+import urllib.request
 from pathlib import Path
 
 from .config import CONFIG_DIR
@@ -446,20 +449,84 @@ def _survey(db: DB, brand_id: str, src: str, cands: list[dict]) -> list[dict]:
     return survey(db, brand_id, src, cands)
 
 
+DOWNLOAD_CHUNK = 8 * 1024 * 1024
+DISK_HEADROOM = 512 * 1024 * 1024  # leave this much free beside the downloaded master
+
+
+def _is_url(src: str) -> bool:
+    return src.startswith(("http://", "https://"))
+
+
+def download_master(url: str, max_bytes: int, dest_dir: str | None = None, opener=None, timeout: int = 60) -> Path:
+    """Stream the master at url into a fresh temp directory (one sequential read) and return the file's path.
+
+    Raises ClipperError, leaving nothing behind, when it is (or turns out to be) larger than max_bytes or than the free
+    disk allows. The caller removes the file's directory when done."""
+    work = Path(tempfile.mkdtemp(prefix="pln-master-", dir=dest_dir))
+    out = work / "master"
+    try:
+        with (opener or urllib.request.urlopen)(url, timeout=timeout) as r:
+            size = int(r.headers.get("Content-Length") or 0)
+            if size > max_bytes:
+                raise ClipperError(f"master is {size / 1e9:.1f} GB, over the {max_bytes / 1e9:.1f} GB download cap")
+            free = shutil.disk_usage(work).free
+            if size and size + DISK_HEADROOM > free:
+                raise ClipperError(f"master is {size / 1e9:.1f} GB but only {free / 1e9:.1f} GB of disk is free")
+            got = 0
+            with out.open("wb") as f:
+                while chunk := r.read(DOWNLOAD_CHUNK):
+                    got += len(chunk)
+                    if got > max_bytes:
+                        raise ClipperError(f"master passed the {max_bytes / 1e9:.1f} GB download cap mid-download")
+                    f.write(chunk)
+            if size and got != size:
+                raise ClipperError(f"master download was cut short ({got} of {size} bytes)")
+        return out
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+
+
+def _local_copy(src: str, pol: dict, fetch=None) -> tuple[str, Path | None, str]:
+    """(what the passes should read, temp dir to remove or None, note for stats). URL mode when the download fails."""
+    if not _is_url(src) or not pol.get("master_download", True):
+        return src, None, ""
+    cap = int(float(pol.get("master_download_max_gb", 20)) * 1024 ** 3)
+    try:
+        path = (fetch or download_master)(src, cap, pol.get("master_download_dir") or None)
+    except Exception as e:  # noqa: BLE001 — too big / network / disk: read the URL directly, as before
+        return src, None, f"url (download failed: {str(e)[:140]})"
+    return str(path), Path(path).parent, "local copy"
+
+
 def analyse(db: DB, master_id: str, resolve=None, probe_fn=None, loud_fn=None, scene_fn=None, survey_fn=None, reader=None,
-            actor: str = "clipper") -> dict:
-    """Find, look at and rank the master's moments; queue the best for cutting when its rights are clear."""
+            actor: str = "clipper", fetch=None) -> dict:
+    """Find, look at and rank the master's moments; queue the best for cutting when its rights are clear.
+
+    A master behind a URL is read once into a temp file (fetch, default download_master) and every pass reads that."""
     from .media import resolve_media
     pol = policy()
     m = db.get("clip_masters", "master_id", master_id)
     if not m:
         raise ClipperError(f"no master {master_id}")
     db.update("clip_masters", "master_id", master_id, {"status": "analysing", "error": ""})
-    src = (resolve or resolve_media)(m["path"])
+    src, tmp, read_note = _local_copy((resolve or resolve_media)(m["path"]), pol, fetch)
+    try:
+        return _analyse(db, m, src, pol, read_note, probe_fn, loud_fn, scene_fn, survey_fn, reader, actor)
+    finally:
+        if tmp is not None:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _analyse(db: DB, m: dict, src: str, pol: dict, read_note: str, probe_fn, loud_fn, scene_fn, survey_fn, reader,
+             actor: str) -> dict:
+    master_id = m["master_id"]
     dur = float((probe_fn or duration_of)(src) or m.get("duration_s") or 0)
     if dur <= 0:
         raise ClipperError("couldn't read the master's duration (missing or unreadable file)")
     stats: dict = {"duration_s": round(dur, 2)}
+    if read_note:
+        stats["read_from"] = read_note
     try:
         loud = (loud_fn or loudness)(src)
     except Exception as e:  # noqa: BLE001 — a master with no audio track still has pictures
@@ -663,7 +730,7 @@ def run_pending(db: DB, settings, bucket: str | None = None, limit: int = 1, act
     """Runner step: analyse a pending master or two, then cut what is queued. Never raises."""
     out = []
     cut_kw = {k: inject[k] for k in ("resolve", "put", "crop_fn", "draft_fn") if k in inject}
-    an_kw = {k: inject[k] for k in ("resolve", "probe_fn", "loud_fn", "scene_fn", "survey_fn", "reader") if k in inject}
+    an_kw = {k: inject[k] for k in ("resolve", "probe_fn", "loud_fn", "scene_fn", "survey_fn", "reader", "fetch") if k in inject}
     try:
         todo = db.all("clip_masters", "status='pending'", order="created_at", limit=limit)
     except Exception:  # noqa: BLE001 — an older database without the table
