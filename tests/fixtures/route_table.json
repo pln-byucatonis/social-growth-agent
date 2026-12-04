@@ -1,0 +1,1422 @@
+[
+ {
+  "path": "/",
+  "methods": [
+   "GET"
+  ],
+  "name": "home",
+  "resolves": {
+   "GET": "home"
+  }
+ },
+ {
+  "path": "/accounts",
+  "methods": [
+   "GET"
+  ],
+  "name": "accounts",
+  "resolves": {
+   "GET": "accounts"
+  }
+ },
+ {
+  "path": "/accounts/confirm-ownership",
+  "methods": [
+   "POST"
+  ],
+  "name": "confirm_ownership",
+  "resolves": {
+   "POST": "confirm_ownership"
+  }
+ },
+ {
+  "path": "/accounts/tiktok-export",
+  "methods": [
+   "GET"
+  ],
+  "name": "tiktok_export_page",
+  "resolves": {
+   "GET": "tiktok_export_page"
+  }
+ },
+ {
+  "path": "/accounts/tiktok-export",
+  "methods": [
+   "POST"
+  ],
+  "name": "tiktok_export_read",
+  "resolves": {
+   "POST": "tiktok_export_read"
+  }
+ },
+ {
+  "path": "/accounts/tiktok-export/save",
+  "methods": [
+   "POST"
+  ],
+  "name": "tiktok_export_save",
+  "resolves": {
+   "POST": "tiktok_export_save"
+  }
+ },
+ {
+  "path": "/asset/{aid}",
+  "methods": [
+   "GET"
+  ],
+  "name": "asset_detail",
+  "resolves": {
+   "GET": "asset_detail"
+  }
+ },
+ {
+  "path": "/asset/{aid}/people",
+  "methods": [
+   "POST"
+  ],
+  "name": "asset_people",
+  "resolves": {
+   "POST": "asset_people"
+  }
+ },
+ {
+  "path": "/asset/{aid}/rights",
+  "methods": [
+   "POST"
+  ],
+  "name": "asset_rights",
+  "resolves": {
+   "POST": "asset_rights"
+  }
+ },
+ {
+  "path": "/assets",
+  "methods": [
+   "GET"
+  ],
+  "name": "assets",
+  "resolves": {
+   "GET": "assets"
+  }
+ },
+ {
+  "path": "/assets/ai-import",
+  "methods": [
+   "POST"
+  ],
+  "name": "assets_ai_import",
+  "resolves": {
+   "POST": "assets_ai_import"
+  }
+ },
+ {
+  "path": "/assets/inbox",
+  "methods": [
+   "POST"
+  ],
+  "name": "assets_inbox",
+  "resolves": {
+   "POST": "assets_inbox"
+  }
+ },
+ {
+  "path": "/assets/plan",
+  "methods": [
+   "POST"
+  ],
+  "name": "assets_plan",
+  "resolves": {
+   "POST": "assets_plan"
+  }
+ },
+ {
+  "path": "/assets/rights-bulk",
+  "methods": [
+   "POST"
+  ],
+  "name": "assets_rights_bulk",
+  "resolves": {
+   "POST": "assets_rights_bulk"
+  }
+ },
+ {
+  "path": "/audit",
+  "methods": [
+   "GET"
+  ],
+  "name": "audit",
+  "resolves": {
+   "GET": "audit"
+  }
+ },
+ {
+  "path": "/autopilot",
+  "methods": [
+   "GET"
+  ],
+  "name": "autopilot_page",
+  "resolves": {
+   "GET": "autopilot_page"
+  }
+ },
+ {
+  "path": "/autopilot/lane",
+  "methods": [
+   "POST"
+  ],
+  "name": "autopilot_lane",
+  "resolves": {
+   "POST": "autopilot_lane"
+  }
+ },
+ {
+  "path": "/autopilot/pull",
+  "methods": [
+   "POST"
+  ],
+  "name": "autopilot_pull",
+  "resolves": {
+   "POST": "autopilot_pull"
+  }
+ },
+ {
+  "path": "/autopilot/switch",
+  "methods": [
+   "POST"
+  ],
+  "name": "autopilot_switch",
+  "resolves": {
+   "POST": "autopilot_switch"
+  }
+ },
+ {
+  "path": "/briefs",
+  "methods": [
+   "GET"
+  ],
+  "name": "briefs_page",
+  "resolves": {
+   "GET": "briefs_page"
+  }
+ },
+ {
+  "path": "/briefs",
+  "methods": [
+   "POST"
+  ],
+  "name": "briefs_create",
+  "resolves": {
+   "POST": "briefs_create"
+  }
+ },
+ {
+  "path": "/briefs/{brief_id}/close",
+  "methods": [
+   "POST"
+  ],
+  "name": "briefs_close",
+  "resolves": {
+   "POST": "briefs_close"
+  }
+ },
+ {
+  "path": "/cadence",
+  "methods": [
+   "GET"
+  ],
+  "name": "cadence_page",
+  "resolves": {
+   "GET": "cadence_page"
+  }
+ },
+ {
+  "path": "/cadence/recompute",
+  "methods": [
+   "POST"
+  ],
+  "name": "cadence_recompute",
+  "resolves": {
+   "POST": "cadence_recompute"
+  }
+ },
+ {
+  "path": "/cadence/{account_id}/frequency-test",
+  "methods": [
+   "POST"
+  ],
+  "name": "cadence_frequency_test",
+  "resolves": {
+   "POST": "cadence_frequency_test"
+  }
+ },
+ {
+  "path": "/calendar",
+  "methods": [
+   "GET"
+  ],
+  "name": "calendar",
+  "resolves": {
+   "GET": "calendar"
+  }
+ },
+ {
+  "path": "/clipper",
+  "methods": [
+   "GET"
+  ],
+  "name": "clipper_page",
+  "resolves": {
+   "GET": "clipper_page"
+  }
+ },
+ {
+  "path": "/clipper/add",
+  "methods": [
+   "POST"
+  ],
+  "name": "clipper_add",
+  "resolves": {
+   "POST": "clipper_add"
+  }
+ },
+ {
+  "path": "/clipper/candidate/{candidate_id}/{action}",
+  "methods": [
+   "POST"
+  ],
+  "name": "clipper_candidate",
+  "resolves": {
+   "POST": "clipper_candidate"
+  }
+ },
+ {
+  "path": "/clipper/{master_id}/rerun",
+  "methods": [
+   "POST"
+  ],
+  "name": "clipper_rerun",
+  "resolves": {
+   "POST": "clipper_rerun"
+  }
+ },
+ {
+  "path": "/community",
+  "methods": [
+   "GET"
+  ],
+  "name": "community_page",
+  "resolves": {
+   "GET": "community_page"
+  }
+ },
+ {
+  "path": "/community/bulk-approve",
+  "methods": [
+   "POST"
+  ],
+  "name": "community_bulk_approve",
+  "resolves": {
+   "POST": "community_bulk_approve"
+  }
+ },
+ {
+  "path": "/community/refresh",
+  "methods": [
+   "POST"
+  ],
+  "name": "community_refresh",
+  "resolves": {
+   "POST": "community_refresh"
+  }
+ },
+ {
+  "path": "/community/{comment_id:path}/decide",
+  "methods": [
+   "POST"
+  ],
+  "name": "community_decide",
+  "resolves": {
+   "POST": "community_decide"
+  }
+ },
+ {
+  "path": "/competitors",
+  "methods": [
+   "GET"
+  ],
+  "name": "competitors_page",
+  "resolves": {
+   "GET": "competitors_page"
+  }
+ },
+ {
+  "path": "/competitors/refresh",
+  "methods": [
+   "POST"
+  ],
+  "name": "competitors_refresh",
+  "resolves": {
+   "POST": "competitors_refresh"
+  }
+ },
+ {
+  "path": "/controls",
+  "methods": [
+   "GET"
+  ],
+  "name": "controls_page",
+  "resolves": {
+   "GET": "controls_page"
+  }
+ },
+ {
+  "path": "/controls/set",
+  "methods": [
+   "POST"
+  ],
+  "name": "controls_set",
+  "resolves": {
+   "POST": "controls_set"
+  }
+ },
+ {
+  "path": "/creative",
+  "methods": [
+   "GET"
+  ],
+  "name": "creative",
+  "resolves": {
+   "GET": "creative"
+  }
+ },
+ {
+  "path": "/curation",
+  "methods": [
+   "GET"
+  ],
+  "name": "curation_page",
+  "resolves": {
+   "GET": "curation_page"
+  }
+ },
+ {
+  "path": "/curation/fill",
+  "methods": [
+   "POST"
+  ],
+  "name": "curation_fill",
+  "resolves": {
+   "POST": "curation_fill"
+  }
+ },
+ {
+  "path": "/curation/{clip_id:path}/dismiss",
+  "methods": [
+   "POST"
+  ],
+  "name": "curation_dismiss",
+  "resolves": {
+   "POST": "curation_dismiss"
+  }
+ },
+ {
+  "path": "/curation/{clip_id:path}/pick",
+  "methods": [
+   "POST"
+  ],
+  "name": "curation_pick",
+  "resolves": {
+   "POST": "curation_pick"
+  }
+ },
+ {
+  "path": "/dropped",
+  "methods": [
+   "GET"
+  ],
+  "name": "dropped_page",
+  "resolves": {
+   "GET": "dropped_page"
+  }
+ },
+ {
+  "path": "/dropped/restore",
+  "methods": [
+   "POST"
+  ],
+  "name": "dropped_restore",
+  "resolves": {
+   "POST": "dropped_restore"
+  }
+ },
+ {
+  "path": "/experiments",
+  "methods": [
+   "GET"
+  ],
+  "name": "experiments_page",
+  "resolves": {
+   "GET": "experiments_page"
+  }
+ },
+ {
+  "path": "/experiments/auto",
+  "methods": [
+   "POST"
+  ],
+  "name": "experiments_auto",
+  "resolves": {
+   "POST": "experiments_auto"
+  }
+ },
+ {
+  "path": "/experiments/cadence/{account_id}",
+  "methods": [
+   "POST"
+  ],
+  "name": "experiments_cadence",
+  "resolves": {
+   "POST": "experiments_cadence"
+  }
+ },
+ {
+  "path": "/experiments/new",
+  "methods": [
+   "POST"
+  ],
+  "name": "experiments_new",
+  "resolves": {
+   "POST": "experiments_new"
+  }
+ },
+ {
+  "path": "/experiments/read",
+  "methods": [
+   "POST"
+  ],
+  "name": "experiments_read",
+  "resolves": {
+   "POST": "experiments_read"
+  }
+ },
+ {
+  "path": "/experiments/{eid}/stop",
+  "methods": [
+   "POST"
+  ],
+  "name": "experiments_stop",
+  "resolves": {
+   "POST": "experiments_stop"
+  }
+ },
+ {
+  "path": "/gauge",
+  "methods": [
+   "GET"
+  ],
+  "name": "gauge_page",
+  "resolves": {
+   "GET": "gauge_page"
+  }
+ },
+ {
+  "path": "/growth",
+  "methods": [
+   "GET"
+  ],
+  "name": "growth_page",
+  "resolves": {
+   "GET": "growth_page"
+  }
+ },
+ {
+  "path": "/growth/generate",
+  "methods": [
+   "POST"
+  ],
+  "name": "growth_generate",
+  "resolves": {
+   "POST": "growth_generate"
+  }
+ },
+ {
+  "path": "/growth/{brief_id}/apply-allocation",
+  "methods": [
+   "POST"
+  ],
+  "name": "growth_apply",
+  "resolves": {
+   "POST": "growth_apply"
+  }
+ },
+ {
+  "path": "/health",
+  "methods": [
+   "GET"
+  ],
+  "name": "health_page",
+  "resolves": {
+   "GET": "health_page"
+  }
+ },
+ {
+  "path": "/health/run",
+  "methods": [
+   "POST"
+  ],
+  "name": "health_run",
+  "resolves": {
+   "POST": "health_run"
+  }
+ },
+ {
+  "path": "/healthz",
+  "methods": [
+   "GET"
+  ],
+  "name": "healthz",
+  "resolves": {
+   "GET": "healthz"
+  }
+ },
+ {
+  "path": "/insights/collect",
+  "methods": [
+   "POST"
+  ],
+  "name": "insights_collect",
+  "resolves": {
+   "POST": "insights_collect"
+  }
+ },
+ {
+  "path": "/intelligence",
+  "methods": [
+   "GET"
+  ],
+  "name": "intelligence",
+  "resolves": {
+   "GET": "intelligence"
+  }
+ },
+ {
+  "path": "/internal/tick",
+  "methods": [
+   "POST"
+  ],
+  "name": "internal_tick",
+  "resolves": {
+   "POST": "internal_tick"
+  }
+ },
+ {
+  "path": "/jobs",
+  "methods": [
+   "GET"
+  ],
+  "name": "jobs_page",
+  "resolves": {
+   "GET": "jobs_page"
+  }
+ },
+ {
+  "path": "/jobs/{name}",
+  "methods": [
+   "GET"
+  ],
+  "name": "job_page",
+  "resolves": {
+   "GET": "job_page"
+  }
+ },
+ {
+  "path": "/jobs/{name}/run",
+  "methods": [
+   "POST"
+  ],
+  "name": "job_run_now",
+  "resolves": {
+   "POST": "job_run_now"
+  }
+ },
+ {
+  "path": "/kill",
+  "methods": [
+   "POST"
+  ],
+  "name": "kill",
+  "resolves": {
+   "POST": "kill"
+  }
+ },
+ {
+  "path": "/knowledge",
+  "methods": [
+   "GET"
+  ],
+  "name": "knowledge_page",
+  "resolves": {
+   "GET": "knowledge_page"
+  }
+ },
+ {
+  "path": "/knowledge/add",
+  "methods": [
+   "POST"
+  ],
+  "name": "knowledge_add",
+  "resolves": {
+   "POST": "knowledge_add"
+  }
+ },
+ {
+  "path": "/knowledge/review",
+  "methods": [
+   "POST"
+  ],
+  "name": "knowledge_review",
+  "resolves": {
+   "POST": "knowledge_review"
+  }
+ },
+ {
+  "path": "/knowledge/{eid}/status",
+  "methods": [
+   "POST"
+  ],
+  "name": "knowledge_status",
+  "resolves": {
+   "POST": "knowledge_status"
+  }
+ },
+ {
+  "path": "/media/render/{name}",
+  "methods": [
+   "GET"
+  ],
+  "name": "media_render",
+  "resolves": {
+   "GET": "media_render"
+  }
+ },
+ {
+  "path": "/migration",
+  "methods": [
+   "GET"
+  ],
+  "name": "migration",
+  "resolves": {
+   "GET": "migration"
+  }
+ },
+ {
+  "path": "/migration/approve",
+  "methods": [
+   "POST"
+  ],
+  "name": "migration_approve",
+  "resolves": {
+   "POST": "migration_approve"
+  }
+ },
+ {
+  "path": "/migration/proposal/{pid}",
+  "methods": [
+   "POST"
+  ],
+  "name": "migration_review",
+  "resolves": {
+   "POST": "migration_review"
+  }
+ },
+ {
+  "path": "/migration/propose",
+  "methods": [
+   "POST"
+  ],
+  "name": "migration_propose",
+  "resolves": {
+   "POST": "migration_propose"
+  }
+ },
+ {
+  "path": "/music",
+  "methods": [
+   "GET"
+  ],
+  "name": "music_page",
+  "resolves": {
+   "GET": "music_page"
+  }
+ },
+ {
+  "path": "/music/add",
+  "methods": [
+   "POST"
+  ],
+  "name": "music_add",
+  "resolves": {
+   "POST": "music_add"
+  }
+ },
+ {
+  "path": "/music/import",
+  "methods": [
+   "POST"
+  ],
+  "name": "music_import",
+  "resolves": {
+   "POST": "music_import"
+  }
+ },
+ {
+  "path": "/music/{bid}/review",
+  "methods": [
+   "POST"
+  ],
+  "name": "music_review",
+  "resolves": {
+   "POST": "music_review"
+  }
+ },
+ {
+  "path": "/oauth/app/meta/config",
+  "methods": [
+   "POST"
+  ],
+  "name": "oauth_meta_config",
+  "resolves": {
+   "POST": "oauth_meta_config"
+  }
+ },
+ {
+  "path": "/oauth/app/{provider}",
+  "methods": [
+   "POST"
+  ],
+  "name": "oauth_save_app",
+  "resolves": {
+   "POST": "oauth_save_app"
+  }
+ },
+ {
+  "path": "/oauth/callback/{provider}",
+  "methods": [
+   "GET"
+  ],
+  "name": "oauth_callback",
+  "resolves": {
+   "GET": "oauth_callback"
+  }
+ },
+ {
+  "path": "/oauth/start/{provider}",
+  "methods": [
+   "GET"
+  ],
+  "name": "oauth_start",
+  "resolves": {
+   "GET": "oauth_start"
+  }
+ },
+ {
+  "path": "/openapi.json",
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "name": "openapi",
+  "resolves": {
+   "GET": "openapi",
+   "HEAD": "openapi"
+  }
+ },
+ {
+  "path": "/ops/import",
+  "methods": [
+   "POST"
+  ],
+  "name": "ops_import",
+  "resolves": {
+   "POST": "ops_import"
+  }
+ },
+ {
+  "path": "/platforms",
+  "methods": [
+   "GET"
+  ],
+  "name": "platforms_page",
+  "resolves": {
+   "GET": "platforms_page"
+  }
+ },
+ {
+  "path": "/platforms/ready",
+  "methods": [
+   "POST"
+  ],
+  "name": "platforms_ready",
+  "resolves": {
+   "POST": "platforms_ready"
+  }
+ },
+ {
+  "path": "/predct",
+  "methods": [
+   "GET"
+  ],
+  "name": "predct_page",
+  "resolves": {
+   "GET": "predct_page"
+  }
+ },
+ {
+  "path": "/predct/add",
+  "methods": [
+   "POST"
+  ],
+  "name": "predct_add",
+  "resolves": {
+   "POST": "predct_add"
+  }
+ },
+ {
+  "path": "/predct/scan",
+  "methods": [
+   "POST"
+  ],
+  "name": "predct_scan",
+  "resolves": {
+   "POST": "predct_scan"
+  }
+ },
+ {
+  "path": "/predct/{cid}/dismiss",
+  "methods": [
+   "POST"
+  ],
+  "name": "predct_dismiss",
+  "resolves": {
+   "POST": "predct_dismiss"
+  }
+ },
+ {
+  "path": "/predct/{cid}/pick",
+  "methods": [
+   "POST"
+  ],
+  "name": "predct_pick",
+  "resolves": {
+   "POST": "predct_pick"
+  }
+ },
+ {
+  "path": "/publish/run",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_publish",
+  "resolves": {
+   "POST": "do_publish"
+  }
+ },
+ {
+  "path": "/queue",
+  "methods": [
+   "GET"
+  ],
+  "name": "queue",
+  "resolves": {
+   "GET": "queue"
+  }
+ },
+ {
+  "path": "/queue/bulk",
+  "methods": [
+   "POST"
+  ],
+  "name": "queue_bulk",
+  "resolves": {
+   "POST": "queue_bulk"
+  }
+ },
+ {
+  "path": "/queue/recut-all",
+  "methods": [
+   "POST"
+  ],
+  "name": "queue_recut_all",
+  "resolves": {
+   "POST": "queue_recut_all"
+  }
+ },
+ {
+  "path": "/renders",
+  "methods": [],
+  "name": "renders",
+  "resolves": {
+   "GET": "404"
+  }
+ },
+ {
+  "path": "/runsheet",
+  "methods": [
+   "GET"
+  ],
+  "name": "runsheet_page",
+  "resolves": {
+   "GET": "runsheet_page"
+  }
+ },
+ {
+  "path": "/runsheet/lock",
+  "methods": [
+   "POST"
+  ],
+  "name": "runsheet_lock",
+  "resolves": {
+   "POST": "runsheet_lock"
+  }
+ },
+ {
+  "path": "/runsheet/unschedule",
+  "methods": [
+   "POST"
+  ],
+  "name": "runsheet_unschedule",
+  "resolves": {
+   "POST": "runsheet_unschedule"
+  }
+ },
+ {
+  "path": "/scout",
+  "methods": [
+   "GET"
+  ],
+  "name": "scout_page",
+  "resolves": {
+   "GET": "scout_page"
+  }
+ },
+ {
+  "path": "/scout/promote",
+  "methods": [
+   "POST"
+  ],
+  "name": "scout_promote",
+  "resolves": {
+   "POST": "scout_promote"
+  }
+ },
+ {
+  "path": "/scout/scan",
+  "methods": [
+   "POST"
+  ],
+  "name": "scout_scan",
+  "resolves": {
+   "POST": "scout_scan"
+  }
+ },
+ {
+  "path": "/scout/{clip_id:path}/dismiss",
+  "methods": [
+   "POST"
+  ],
+  "name": "scout_dismiss",
+  "resolves": {
+   "POST": "scout_dismiss"
+  }
+ },
+ {
+  "path": "/team",
+  "methods": [
+   "GET"
+  ],
+  "name": "team_page",
+  "resolves": {
+   "GET": "team_page"
+  }
+ },
+ {
+  "path": "/team/agent/{key}",
+  "methods": [
+   "GET"
+  ],
+  "name": "team_agent",
+  "resolves": {
+   "GET": "team_agent"
+  }
+ },
+ {
+  "path": "/team/agent/{key}/chat",
+  "methods": [
+   "POST"
+  ],
+  "name": "team_chat",
+  "resolves": {
+   "POST": "team_chat"
+  }
+ },
+ {
+  "path": "/team/agent/{key}/param",
+  "methods": [
+   "POST"
+  ],
+  "name": "team_param",
+  "resolves": {
+   "POST": "team_param"
+  }
+ },
+ {
+  "path": "/team/challenge",
+  "methods": [
+   "POST"
+  ],
+  "name": "team_challenge",
+  "resolves": {
+   "POST": "team_challenge"
+  }
+ },
+ {
+  "path": "/team/challenge/{tid}",
+  "methods": [
+   "GET"
+  ],
+  "name": "team_challenge_view",
+  "resolves": {
+   "GET": "team_challenge_view"
+  }
+ },
+ {
+  "path": "/team/challenge/{tid}/adopt",
+  "methods": [
+   "POST"
+  ],
+  "name": "team_adopt",
+  "resolves": {
+   "POST": "team_adopt"
+  }
+ },
+ {
+  "path": "/team/directive",
+  "methods": [
+   "POST"
+  ],
+  "name": "team_directive",
+  "resolves": {
+   "POST": "team_directive"
+  }
+ },
+ {
+  "path": "/team/directive/{did}/retire",
+  "methods": [
+   "POST"
+  ],
+  "name": "team_directive_retire",
+  "resolves": {
+   "POST": "team_directive_retire"
+  }
+ },
+ {
+  "path": "/team/task/{task_id}/mark",
+  "methods": [
+   "POST"
+  ],
+  "name": "team_task_mark",
+  "resolves": {
+   "POST": "team_task_mark"
+  }
+ },
+ {
+  "path": "/team/tasks/run",
+  "methods": [
+   "POST"
+  ],
+  "name": "team_tasks_run",
+  "resolves": {
+   "POST": "team_tasks_run"
+  }
+ },
+ {
+  "path": "/trends",
+  "methods": [
+   "GET"
+  ],
+  "name": "trends_page",
+  "resolves": {
+   "GET": "trends_page"
+  }
+ },
+ {
+  "path": "/trends/brief",
+  "methods": [
+   "POST"
+  ],
+  "name": "trends_brief",
+  "resolves": {
+   "POST": "trends_brief"
+  }
+ },
+ {
+  "path": "/trends/manual",
+  "methods": [
+   "POST"
+  ],
+  "name": "trends_manual",
+  "resolves": {
+   "POST": "trends_manual"
+  }
+ },
+ {
+  "path": "/trends/refresh",
+  "methods": [
+   "POST"
+  ],
+  "name": "trends_refresh",
+  "resolves": {
+   "POST": "trends_refresh"
+  }
+ },
+ {
+  "path": "/trends/{card_id:path}/apply",
+  "methods": [
+   "POST"
+  ],
+  "name": "trends_apply",
+  "resolves": {
+   "POST": "trends_apply"
+  }
+ },
+ {
+  "path": "/trends/{card_id:path}/dismiss",
+  "methods": [
+   "POST"
+  ],
+  "name": "trends_dismiss",
+  "resolves": {
+   "POST": "trends_dismiss"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}",
+  "methods": [
+   "GET"
+  ],
+  "name": "variant",
+  "resolves": {
+   "GET": "variant"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/approve",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_approve",
+  "resolves": {
+   "POST": "do_approve"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/book",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_book",
+  "resolves": {
+   "POST": "do_book"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/cancel",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_cancel",
+  "resolves": {
+   "POST": "do_cancel"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/cut",
+  "methods": [
+   "POST"
+  ],
+  "name": "variant_cut",
+  "resolves": {
+   "POST": "variant_cut"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/cuts/render",
+  "methods": [
+   "POST"
+  ],
+  "name": "variant_cuts_render",
+  "resolves": {
+   "POST": "do_render"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/edit",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_edit",
+  "resolves": {
+   "POST": "do_edit"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/fx",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_edit_fx",
+  "resolves": {
+   "POST": "do_edit_fx"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/make/{kind}",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_make_slides",
+  "resolves": {
+   "POST": "do_make_slides"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/overlay",
+  "methods": [
+   "POST"
+  ],
+  "name": "variant_overlay",
+  "resolves": {
+   "POST": "variant_overlay"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/public-link",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_public_link",
+  "resolves": {
+   "POST": "do_public_link"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/recut",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_recut",
+  "resolves": {
+   "POST": "do_recut"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/reject",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_reject",
+  "resolves": {
+   "POST": "do_reject"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/render",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_render",
+  "resolves": {
+   "POST": "do_render"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/schedule",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_schedule",
+  "resolves": {
+   "POST": "do_schedule"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/tiktok",
+  "methods": [
+   "GET"
+  ],
+  "name": "tiktok_settings_page",
+  "resolves": {
+   "GET": "tiktok_settings_page"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/tiktok",
+  "methods": [
+   "POST"
+  ],
+  "name": "tiktok_settings_save",
+  "resolves": {
+   "POST": "tiktok_settings_save"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/writers",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_writers_run",
+  "resolves": {
+   "POST": "do_writers_run"
+  }
+ },
+ {
+  "path": "/variant/{vid:path}/writers/{i}",
+  "methods": [
+   "POST"
+  ],
+  "name": "do_writers_pick",
+  "resolves": {
+   "POST": "do_writers_pick"
+  }
+ },
+ {
+  "path": "/voice",
+  "methods": [
+   "GET"
+  ],
+  "name": "voice_page",
+  "resolves": {
+   "GET": "voice_page"
+  }
+ },
+ {
+  "path": "/voice/{brand_id}/add",
+  "methods": [
+   "POST"
+  ],
+  "name": "voice_add",
+  "resolves": {
+   "POST": "voice_add"
+  }
+ },
+ {
+  "path": "/voice/{brand_id}/remove",
+  "methods": [
+   "POST"
+  ],
+  "name": "voice_remove",
+  "resolves": {
+   "POST": "voice_remove"
+  }
+ }
+]
