@@ -53,6 +53,10 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
     from .community import send_approved
     out = {"publisher": run_publisher(db, settings), "status": poll_statuses(db, settings),
            "replies": len(send_approved(db, settings, actor="worker"))}
+    try:  # every 15 min: new comments + mentions on the last 14 days of posts (pln_agent/community.py)
+        out["community"] = start_community(db, settings)
+    except Exception as e:  # noqa: BLE001
+        out["community"] = {"error": str(e)[:200]}
     try:  # switched-on lanes that cleared the bar approve and book their own routine posts (pln_agent/autopilot.py)
         from . import autopilot
         out["autopilot"] = autopilot.run(db, settings)
@@ -162,6 +166,31 @@ def start_video_poll(settings: Settings) -> str:
                 log.exception("ops vertical poll failed")
 
     threading.Thread(target=work, daemon=True, name="pln-video").start()
+    return "started"
+
+
+_community_lock = threading.Lock()
+
+
+def start_community(db: DB, settings: Settings):
+    """The frequent comments pass, off the tick when it has its own database (model drafts take seconds each)."""
+    from . import community
+    if not community.due(db):
+        return "not due"
+    if _community_lock.locked():
+        return "already running"
+    if ":memory:" in (settings.database_url or ""):  # tests / local: the injected handle is the only database
+        with _community_lock:
+            return community.run_due(db, settings)
+
+    def work():
+        with _community_lock:
+            try:
+                log.info("community pass: %s", community.run_due(DB(settings.database_url, init=False), settings))
+            except Exception:  # noqa: BLE001
+                log.exception("community pass failed")
+
+    threading.Thread(target=work, daemon=True, name="pln-community").start()
     return "started"
 
 

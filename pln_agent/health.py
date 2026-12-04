@@ -11,6 +11,7 @@ of the pipeline, not at whether the code runs:
 * failed posts: did a post fail to publish?
 * drafting loop: is the planner looking at clips over and over without making anything?
 * editor: is the editor paused (model allowance used up) or falling behind?
+* community escalations: is an escalated comment waiting on a person for over 12 hours?
 
 The result is saved (settings_kv `pipeline_health`) so pages read it without recomputing, and sent to CloudWatch
 (namespace PLN/SocialAgent) so an alarm can email someone.
@@ -33,6 +34,7 @@ EDITOR_BEHIND_HOURS = 12  # drafts waiting for the editor longer than this
 
 TOKEN_WARN_DAYS = 14  # warn this long before a Meta login lapses
 STALLED_HOURS = 6     # a runner task in progress with no update this long has stalled
+ESCALATION_HOURS = 12  # an escalated comment nobody has picked up this long
 QUEUE_MAX = 30        # more posts than this waiting for review is a backlog nobody is working
 
 
@@ -104,6 +106,13 @@ def checks(db: DB, settings, now: datetime | None = None) -> list[dict]:
         f"{len(stalled)} runner task{'s' if len(stalled) != 1 else ''} stalled over {STALLED_HOURS} h" if stalled else "Runner keeping up",
         "; ".join((t.get("title") or "")[:60] for t in stalled[:3]) + ". Close them on Agent Team, or check the runner."
         if stalled else "", "/team", len(stalled))
+
+    esc_cut = _iso(now - timedelta(hours=ESCALATION_HOURS))
+    esc = (db.one("SELECT COUNT(*) AS n FROM comments WHERE status='escalated' AND COALESCE(decided_at, created_at) < ?", [esc_cut]) or {}).get("n", 0)
+    add("community_escalations", not esc, "warn",
+        f"{esc} escalated comment{'s' if esc != 1 else ''} open over {ESCALATION_HOURS} h" if esc else "No stale community escalations",
+        "Threats, safety, legal, sponsor or risky-reply comments are waiting for a person on Community." if esc else "",
+        "/community?status=escalated", esc)
 
     quiet = _iso(now - timedelta(hours=QUIET_HOURS))
     p = (db.one("SELECT COUNT(*) AS n FROM publish_jobs WHERE state IN ('published','simulated') AND updated_at >= ?",
@@ -179,7 +188,8 @@ def latest(db: DB) -> dict | None:
 
 METRICS = {"new_drafts": "NewDrafts24h", "runsheet_tomorrow": "RunSheetTomorrow", "waiting_approval": "WaitingApproval",
            "published": "Published48h", "failed_posts": "FailedPosts24h", "meta_token": "MetaTokenDaysLeft",
-           "review_queue": "ReviewQueue", "stalled_tasks": "StalledTasks"}
+           "review_queue": "ReviewQueue", "stalled_tasks": "StalledTasks",
+           "community_escalations": "CommunityEscalations12h"}
 
 
 def _send_metrics(res: dict) -> str:
