@@ -61,6 +61,7 @@
 <li><div class="body"><span class="faint small">Why follow</span><div>{{ t.conversion.reason_to_follow }}</div>{% if t.conversion.cta %}<span class="sub">CTA: {{ t.conversion.cta }}</span>{% endif %}</div></li></ul>
 {% if t.note %}<p class="faint small">{{ t.note }}</p>{% endif %}{% if t.knowledge_refs %}<p class="faint small">Based on: {% for k in t.knowledge_refs %}<a href="{{ base }}/knowledge">{{ k }}</a> {% endfor %}</p>{% endif %}</div>{% endif %}
 </div><div>
+{% if res %}{% from "_results.html" import results_card with context %}{{ results_card(res) }}{% endif %}
 <div class="card" id="decide"><div class="ch"><h2>Decision</h2></div>
 <p class="small">Live publishing: {% if live_ok %}{{ chip('ok','ok','Allowed') }}{% else %}{{ chip('x','muted','Simulated') }}<span class="sub">{{ reasons|join(' · ') }}</span>{% endif %}</p>
 <form method="post" action="{{ base }}/variant/{{ v.variant_id }}/approve" class="fbar">{% if not user %}<input name="reviewer" placeholder="Your name" required class="grow">{% endif %}<input name="note" placeholder="Note (optional)" class="grow"><button class="primary">{{ 'Approve & book next slot' if live_ok else 'Approve this exact text' }}</button></form>

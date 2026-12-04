@@ -361,8 +361,9 @@ def variant(request: Request, vid: str):
     slides = carousel.preview_urls(v) if carousel.is_slides(v) else []
     siblings = {k: d.get("variants", "variant_id", f"{vid}~{k}") for k in carousel.SLIDE_TYPES} \
         if (not carousel.is_slides(v) and v["platform"] in carousel.PLATFORMS) else {}
+    from .. import results
     return page(request, "variant.html", v=v, acc=acc, asset=asset, live_ok=ok, reasons=reasons, approvals=approvals,
-                source=source, slides=slides, siblings=siblings,
+                source=source, slides=slides, siblings=siblings, res=results.for_post(d, vid),
                 audit=audit, jobs=jobs, planned=planned, render_url=render_url, ov=ov,
                 would_send=preview.raw["would_send"], north=NORTH_STAR.get(v["platform"], {}))
 
@@ -802,7 +803,9 @@ def runsheet_page(request: Request, day: str = "", all: int = 0):
     waiting = runsheet.approved_waiting(db(), settings, exclude={r["variant_id"] for r in sheet["rows"]},
                                         accounts=None if all else set((sheet.get("focus") or {}).get("connected") or []) or None)
     strip = runsheet.status_strip(db(), settings)
-    return page(request, "runsheet.html", s=sheet, day=d, today=today, prev=(d - timedelta(days=1)).isoformat(), waiting=waiting, strip=strip,
+    from .. import results
+    posted = results.recent(db(), days=14, accounts=None if all else set((sheet.get("focus") or {}).get("connected") or []) or None, limit=12)
+    return page(request, "runsheet.html", s=sheet, day=d, today=today, prev=(d - timedelta(days=1)).isoformat(), waiting=waiting, strip=strip, posted=posted,
                 next=(d + timedelta(days=1)).isoformat(), approve=approve,
                 # the last background lock's result, unless this page load already carries a fresher one
                 bg=None if (request.query_params.get("msg") or request.query_params.get("err")) else bg_status("runsheet"),
