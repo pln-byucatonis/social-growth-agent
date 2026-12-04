@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "source": "dam",
+  "source_id": "slapfight-12-full",
+  "brand": "slapfight",
+  "title": "SlapFIGHT 12 full show",
+  "kind": "master",
+  "duration_s": 5400,
+  "event_name": "SlapFIGHT 12",
+  "event_date": "2026-11-20",
+  "people": [
+    {
+      "name": "Da Crazy Hawaiian",
+      "verified": true
+    }
+  ],
+  "rights": {
+    "pln_owned": true
+  },
+  "transcript_path": "social-agent/media/inbox/dam/slapfight-12-full.srt",
+  "sent_by": "producer@proleaguenetwork.com",
+  "sent_at": "2026-12-04T19:10:00Z"
+}

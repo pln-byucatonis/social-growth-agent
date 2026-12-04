@@ -41,7 +41,8 @@ Requirements: Python 3.11+ and FFmpeg/ffprobe on PATH (for metadata and renderin
 | Experiments and recommendations | `experiments`, `recommend` |
 | Report and API requirements | `report`, `capabilities` |
 | Account lifecycle (audited; human-initiated only) | `accounts list / verify <id> --owner … / connect <id> --credential-ref env:NAME --platform-id … / authorize <id>` |
-| Postgres DDL | `schema --dialect postgres` (committed at `migrations/postgres/001_init.sql`) |
+| Postgres schema | `migrate` / `migrate --status` / `migrate --dry-run` / `migrate --make <name>` (numbered files in `migrations/postgres/`, applied on start; see docs/OPERATOR_RUNBOOK.md "Schema migrations"). `schema --dialect postgres` prints the schema db.TABLES declares |
+| Check a contract file | `python scripts/contracts_check.py s3://pln-dam/social-agent/calendar/ops-events.json` (contracts in `contracts/`) |
 
 ### Asset sidecar (one JSON per clip in the inbox)
 Required fields are `asset_id`, `brand` and `title`. The rights fields are `license`, `owner`, `territory`, `rights_expires_at`, `rights_verified`, `people_verified`, `music_cleared`, `sponsors[]` and `sponsor_approved`. Grounding comes from `facts[]` (only `verified:true` facts are used in copy), `people[]` (names appear only if verified) and `moments[]` (`start`, `end`, `label`, `kind`, `intensity`, `description`, `stakes`). These timecoded moments are what every edit decision list is built from. The sensitivity flags are `gambling`, `paid_partnership`, `combat`, `injury`, `minors` and `ai_generated_person`. See `sample_media/inbox/*.json`. **All sample clips are synthetic FFmpeg test patterns labeled "SAMPLE – NOT REAL".**

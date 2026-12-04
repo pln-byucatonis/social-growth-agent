@@ -1,0 +1,10 @@
+{
+  "growth": {
+    "job_id": "job-1",
+    "variant_id": "v",
+    "account_id": "a",
+    "brief_id": null,
+    "autopilot": true,
+    "posted_by": "x"
+  }
+}

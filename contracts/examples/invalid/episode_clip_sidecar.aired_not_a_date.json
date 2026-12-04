@@ -1,0 +1,41 @@
+{
+  "schema": "pln-episode-clip/1",
+  "id": "ep-carjitsu-20-h1",
+  "episode_key": "carjitsu-20",
+  "episode_title": "CarJitsu 20",
+  "property": "CarJitsu",
+  "aired": "Nov 17",
+  "rank": 1,
+  "score": 100,
+  "kind": "finish",
+  "title": "First Ever CarJitsu Armbar",
+  "hook": "He pulled off an armbar INSIDE a car!",
+  "why": "A unique and difficult submission.",
+  "people": [
+    "Arthur Walcott-Ceesay",
+    "Corey Hynson",
+    "unclear"
+  ],
+  "duration_s": 35.0,
+  "width": 1080,
+  "height": 1920,
+  "captioned": true,
+  "media": {
+    "vertical": "assets/carjitsu-20/highlights/CarJitsu20_H1_9x16.mp4",
+    "wide": "assets/carjitsu-20/highlights/CarJitsu20_H1_16x9.mp4",
+    "srt_en": "assets/carjitsu-20/highlights/CarJitsu20_H1_en.srt",
+    "srt_es": "assets/carjitsu-20/highlights/CarJitsu20_H1_es.srt"
+  },
+  "social": [
+    {
+      "platform": "TikTok",
+      "hook_first_2s": "He pulled off an armbar INSIDE a car!",
+      "caption": "Armbar. In a car."
+    }
+  ],
+  "notes_for_editor": [
+    "Ensure the sponsor reads for Roobet are clear."
+  ],
+  "master": "PLNstudio/CarJitsu_20_11.17.26_final.mp4",
+  "run_id": "20261128T130004Z"
+}

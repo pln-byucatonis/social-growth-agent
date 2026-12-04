@@ -1,6 +1,7 @@
 """Episode inbox: highlights from the pln-fast-aws episode pipeline (a new master in the Masters folder becomes cuts,
 captioned 9:16 verticals, .srt files and Gemini's post ideas). The pipeline writes one sidecar per top highlight to
-config/episode_inbox.json `inbox_prefix`; `import_inbox` turns each into an asset:
+config/episode_inbox.json `inbox_prefix` (contract: contracts/episode_clip_sidecar.v1.schema.json; a sidecar that
+does not match is skipped with the reason); `import_inbox` turns each into an asset:
 
 * rights: a PLN-owned master (PLN owns the masters and all rights), worldwide, rights verified. No human entry needed.
 * people: the athletes in the clip, verified, because every PLN athlete signs a likeness release.
@@ -23,6 +24,7 @@ import json
 import os
 import re
 
+from . import contracts
 from .ai_inbox import _s3_list, _s3_read, brand_for
 from .accounts import canonical_brand_id
 from .config import CONFIG_DIR
@@ -112,8 +114,12 @@ def import_inbox(db: DB, bucket: str | None = None, lister=_s3_list, reader=_s3_
         except (ValueError, KeyError) as e:
             skipped.append({"key": side, "why": f"unreadable sidecar: {e}"})
             continue
-        if meta.get("schema") != SCHEMA or not meta.get("id") or not (meta.get("media") or {}).get("vertical"):
+        if not isinstance(meta, dict) or meta.get("schema") != SCHEMA or not meta.get("id") or not (meta.get("media") or {}).get("vertical"):
             skipped.append({"key": side, "why": "not an episode clip sidecar (schema, id or vertical missing)"})
+            continue
+        bad = contracts.errors("episode_clip_sidecar", meta)  # contracts/episode_clip_sidecar.v1.schema.json
+        if bad:
+            skipped.append({"key": side, "why": f"does not match the {SCHEMA} contract: " + "; ".join(bad[:3])})
             continue
         try:  # the sidecar names its full master file: the auto-clipper looks for more moments in it (clipper.py)
             from .clipper import register_from_episode

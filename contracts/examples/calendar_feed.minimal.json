@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "source": "fast-airings",
+  "events": [
+    {
+      "date": "2026-12-20",
+      "brand": "Putt Tour",
+      "event_name": "Putt Tour finals (FAST airing)"
+    }
+  ]
+}

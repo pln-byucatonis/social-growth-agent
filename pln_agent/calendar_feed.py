@@ -8,6 +8,8 @@ Sources, merged and de-duplicated on (date, brand, event name):
 Feed file v1: {"version": 1, "source": "fast-airings"|"events"|..., "events": [
     {"date": "YYYY-MM-DD", "brand": "<brand id, show slug or name>", "event_name": "...", "type": "premiere|airing|live|...",
      "notes": "...", "url": "..."}]}
+Contract: contracts/calendar_feed.v1.schema.json (a file whose envelope does not match is skipped; a single event
+that does not match is dropped and counted in `invalid_events`).
 Each file replaces its own events on the next refresh (a source owns one key), so a sender rewrites the whole forward list.
 """
 from __future__ import annotations
@@ -16,6 +18,7 @@ import json
 import os
 from datetime import date, timedelta
 
+from . import contracts
 from .db import DB, now_iso
 from .ingest import load_calendar
 
@@ -49,7 +52,7 @@ def refresh(db: DB, bucket: str | None = None, lister=None, reader=None, today: 
     if not bucket:
         return {"events": 0, "files": 0, "skipped": ["needs PLN_RENDER_BUCKET"]}
     lister, reader, today = lister or _s3_list, reader or _s3_read, today or date.today()
-    events, files, skipped = [], 0, []
+    events, files, skipped, invalid = [], 0, [], 0
     for key in sorted(k for k in lister(bucket, PREFIX) if k.endswith(".json")):
         try:
             doc = json.loads(reader(bucket, key))
@@ -59,11 +62,17 @@ def refresh(db: DB, bucket: str | None = None, lister=None, reader=None, today: 
         if not isinstance(doc, dict) or doc.get("version") != 1:
             skipped.append(f"{key}: not a v1 calendar file")
             continue
+        envelope, bad = contracts.split("calendar_feed", doc, "events")
+        if envelope:
+            skipped.append(f"{key}: does not match the calendar feed contract: {envelope[0]}")
+            continue
         files += 1
+        invalid += len(bad)
         src = str(doc.get("source") or key.rsplit("/", 1)[-1][:-5])[:40]
-        events += [c for e in doc.get("events") or [] if isinstance(e, dict) and (c := _clean(e, src, today))]
+        events += [c for i, e in enumerate(doc.get("events") or [])
+                   if i not in bad and isinstance(e, dict) and (c := _clean(e, src, today))]
     db.kv_set(KV, json.dumps({"at": now_iso(), "events": events}), actor="calendar-feed")
-    return {"events": len(events), "files": files, "skipped": skipped}
+    return {"events": len(events), "files": files, "skipped": skipped, **({"invalid_events": invalid} if invalid else {})}
 
 
 def feed(db: DB) -> list[dict]:

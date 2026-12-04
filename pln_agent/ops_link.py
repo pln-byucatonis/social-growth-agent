@@ -2,8 +2,8 @@
 
 The ops ingest (Instagram, Facebook, YouTube) stores every post it finds with origin 'ingested'. For each post the
 agent published live, this sets origin 'growth-desk' and adds {"growth": {job_id, variant_id, account_id, brief_id,
-autopilot}} to the post's `media` json. (social_post.publish_job_id is an integer key and our job ids are text, so
-it stays empty.) Needs: GRANT SELECT, UPDATE (origin, media) ON social_post TO growth_agent. Without it, it reports
+autopilot}} to the post's `media` json (contract: contracts/ops_db.json "writes"). (social_post.publish_job_id is an
+integer key and our job ids are text, so it stays empty.) Needs: GRANT SELECT, UPDATE (origin, media) ON social_post TO growth_agent. Without it, it reports
 the error and changes nothing.
 """
 from __future__ import annotations
@@ -15,6 +15,16 @@ from .db import DB
 
 ORIGIN = "growth-desk"
 DAYS = 60
+
+
+def growth_tag(db: DB, job: dict) -> dict:
+    """The value merged into social_post.media: {"growth": {...}} (contract: contracts/ops_db.json)."""
+    v = db.get("variants", "variant_id", job["variant_id"]) or {}
+    auto = bool(db.one("SELECT 1 AS x FROM approvals WHERE variant_id=? AND reviewer='policy:autopilot' AND decision='approve'",
+                       [job["variant_id"]]))
+    brief = ((v.get("treatment") or {}).get("brief") or {}).get("brief_id")
+    return {"growth": {"job_id": job["job_id"], "variant_id": job["variant_id"], "account_id": job["account_id"],
+                       "brief_id": str(brief) if brief else None, "autopilot": auto}}
 
 
 def link(db: DB, ops: DB, days: int = DAYS) -> dict:
@@ -30,12 +40,7 @@ def link(db: DB, ops: DB, days: int = DAYS) -> dict:
         if r.get("origin") == ORIGIN:
             already += 1
             continue
-        j = jobs[r["platform_post_id"]]
-        v = db.get("variants", "variant_id", j["variant_id"]) or {}
-        auto = bool(db.one("SELECT 1 AS x FROM approvals WHERE variant_id=? AND reviewer='policy:autopilot' AND decision='approve'",
-                           [j["variant_id"]]))
-        tag = {"growth": {"job_id": j["job_id"], "variant_id": j["variant_id"], "account_id": j["account_id"],
-                          "brief_id": ((v.get("treatment") or {}).get("brief") or {}).get("brief_id"), "autopilot": auto}}
+        tag = growth_tag(db, jobs[r["platform_post_id"]])
         ops.execute("UPDATE social_post SET origin=?, media=COALESCE(media, CAST('{}' AS jsonb)) || CAST(? AS jsonb) WHERE id=?",
                     [ORIGIN, json.dumps(tag), r["id"]])
         linked += 1

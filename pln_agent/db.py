@@ -1,8 +1,10 @@
 """Durable storage. One table definition renders to SQLite (local dev / tests) and Postgres DDL.
 
-SQLite is the runtime default. `python -m pln_agent schema --dialect postgres` emits the
-migration-ready Postgres DDL (also committed at migrations/postgres/001_init.sql). Runtime Postgres
-is supported through psycopg when installed and PLN_DATABASE_URL starts with postgres://.
+SQLite is the runtime default and builds straight from TABLES (render_ddl + additive columns). Postgres (psycopg
+when PLN_DATABASE_URL starts with postgres://, or the Aurora Data API with rdsdata://) is built and changed ONLY by
+the numbered files in migrations/postgres/, applied on boot by pln_agent/migrate.py. A schema change therefore
+lands twice: in TABLES here and in a new migration (`python -m pln_agent migrate --make <name>` writes it);
+tests/test_migrations.py fails when the two disagree.
 """
 from __future__ import annotations
 
@@ -733,17 +735,21 @@ JSON_COLS = {t: {c for c, ty, _ in cols if ty == "json"} for t, cols in TABLES.i
 BOOL_COLS = {t: {c for c, ty, _ in cols if ty == "bool"} for t, cols in TABLES.items()}
 
 
-def render_ddl(dialect: str = "sqlite", indexes: bool = True) -> str:
+def render_table(table: str, dialect: str = "sqlite") -> str:
     dialect = "postgres" if dialect == "rdsdata" else dialect
-    out = []
-    for table, cols in TABLES.items():
-        parts = []
-        for name, ty, cons in cols:
-            c = cons
-            if dialect == "postgres" and ty == "bool":
-                c = c.replace("DEFAULT 0", "DEFAULT FALSE").replace("DEFAULT 1", "DEFAULT TRUE")
-            parts.append(f"  {name} {_TYPES[dialect][ty]} {c}".rstrip())
-        out.append(f"CREATE TABLE IF NOT EXISTS {table} (\n" + ",\n".join(parts) + "\n);")
+    parts = []
+    for name, ty, cons in TABLES[table]:
+        c = cons
+        if dialect == "postgres" and ty == "bool":
+            c = c.replace("DEFAULT 0", "DEFAULT FALSE").replace("DEFAULT 1", "DEFAULT TRUE")
+        parts.append(f"  {name} {_TYPES[dialect][ty]} {c}".rstrip())
+    return f"CREATE TABLE IF NOT EXISTS {table} (\n" + ",\n".join(parts) + "\n);"
+
+
+def render_ddl(dialect: str = "sqlite", indexes: bool = True) -> str:
+    """The whole schema from TABLES. SQLite builds from this; for Postgres it is a reference (the database itself is
+    built by migrations/postgres/, and tests/test_migrations.py checks the two agree)."""
+    out = [render_table(t, dialect) for t in TABLES]
     if indexes:
         out.extend(i + ";" for i in INDEXES)
     return "\n\n".join(out) + "\n"
@@ -765,6 +771,8 @@ class _RdsData:
 
     URL form: rdsdata://<database>?cluster=<cluster-arn>&secret=<secret-arn>[&region=us-east-1]
     """
+
+    tx: str | None = None  # Data API transaction id while pln_agent.migrate runs one
 
     def __init__(self, url: str):
         import boto3  # optional dependency
@@ -808,7 +816,8 @@ class _RdsData:
 
     def _exec(self, sql: str, bound: list[dict]) -> list[dict]:
         out = self.client.execute_statement(resourceArn=self.cluster, secretArn=self.secret, database=self.database,
-                                            sql=sql, parameters=bound, formatRecordsAs="JSON")
+                                            sql=sql, parameters=bound, formatRecordsAs="JSON",
+                                            **({"transactionId": self.tx} if self.tx else {}))
         return json.loads(out["formattedRecords"]) if out.get("formattedRecords") else []
 
     def _paged(self, sql: str, bound: list[dict], size: int = 400) -> list[dict]:
@@ -875,7 +884,17 @@ class DB:
         self.close()
 
     def init_schema(self) -> None:
-        # tables → additive columns → indexes (an index may cover a column an older table lacks)
+        if self.dialect != "sqlite":  # Postgres: the numbered migrations are the schema (pln_agent/migrate.py)
+            from .migrate import drift, migrate
+            migrate(self, actor="boot")
+            missing = drift(self)
+            if missing:
+                import logging
+                logging.getLogger("pln_agent.db").warning(
+                    "schema is behind db.TABLES (add a migration: python -m pln_agent migrate --make <name>): %s",
+                    "; ".join(missing[:20]))
+            return
+        # SQLite: tables → additive columns → indexes (an index may cover a column an older table lacks)
         self._run_ddl(render_ddl(self.dialect, indexes=False))
         self._add_missing_columns()
         self._run_ddl("\n\n".join(i + ";" for i in INDEXES) + "\n")
@@ -910,7 +929,8 @@ class DB:
                 self.execute(f"ALTER TABLE {table} ADD COLUMN {name} {types[ty]}{default}")
 
     def _sql(self, sql: str) -> str:
-        return sql.replace("?", "%s") if self.dialect == "postgres" else sql
+        # psycopg reads % as a placeholder: a literal one (LIKE 'ep-%') must be doubled
+        return sql.replace("%", "%%").replace("?", "%s") if self.dialect == "postgres" else sql
 
     def _adapt(self, params: Iterable[Any]) -> list:
         params = list(params)

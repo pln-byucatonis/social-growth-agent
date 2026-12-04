@@ -5,7 +5,8 @@ Layout (bucket PLN_RENDER_BUCKET, prefix config/media_inbox.json `inbox_prefix`)
     social-agent/media/inbox/<source>/<id>.<mp4|mov|m4v|webm>   the media
     social-agent/media/inbox/<source>/<id>.json                 the sidecar, written last
 
-Sidecar, version 1:
+Sidecar, version 1 (the contract: contracts/media_inbox_sidecar.v1.schema.json; a sidecar that does not match it is
+skipped with the reason):
 
     {"version": 1,
      "source": "dam" | "clip-library" | "episodes" | "photos" | ...,   who sent it
@@ -33,6 +34,7 @@ import json
 import os
 import re
 
+from . import contracts
 from .accounts import canonical_brand_id
 from .ai_inbox import _s3_list, _s3_read, brand_for
 from .config import CONFIG_DIR
@@ -112,8 +114,13 @@ def import_inbox(db: DB, bucket: str | None = None, lister=_s3_list, reader=_s3_
         except (ValueError, KeyError) as e:
             skipped.append({"key": side, "why": f"unreadable sidecar: {e}"})
             continue
-        if int(meta.get("version") or 0) != 1:
-            skipped.append({"key": side, "why": f"unknown sidecar version {meta.get('version')!r}"})
+        version = meta.get("version") if isinstance(meta, dict) else None
+        if version != 1:
+            skipped.append({"key": side, "why": f"unknown sidecar version {version!r}"})
+            continue
+        bad = contracts.errors("media_inbox_sidecar", meta)  # contracts/media_inbox_sidecar.v1.schema.json
+        if bad:
+            skipped.append({"key": side, "why": "sidecar does not match contract v1: " + "; ".join(bad[:3])})
             continue
         aid = asset_id_for(meta, stem)
         if db.get("assets", "asset_id", aid):

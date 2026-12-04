@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "source": "clip-library",
+  "brand": "carjitsu",
+  "title": "Back-seat armbar for the finish.",
+  "description": "Back-seat armbar for the finish.",
+  "event_name": "CarJitsu S2 E3",
+  "event_date": "2026-11-17",
+  "duration_s": 14.2,
+  "width": 1080,
+  "height": 1920,
+  "people": [
+    {
+      "name": "Kenny Fernandez",
+      "verified": true
+    },
+    {
+      "name": "ATHLETE 7",
+      "verified": false
+    }
+  ],
+  "rights": {
+    "pln_owned": true,
+    "license": "PLN owned",
+    "owner": "Pro League Network",
+    "territory": [
+      "WORLDWIDE"
+    ],
+    "music_cleared": false
+  },
+  "ideas": [
+    {
+      "platform": "tiktok",
+      "hook": "He finished it from the BACK SEAT",
+      "caption": "Back-seat armbar. #CarJitsu"
+    }
+  ],
+  "sent_by": "producer@proleaguenetwork.com",
+  "sent_at": "2026-12-04T19:00:00.000Z"
+}

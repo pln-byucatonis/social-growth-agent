@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pln:growth-desk:contract:media_inbox_sidecar:1",
+  "title": "Growth Desk media inbox sidecar",
+  "version": 1,
+  "description": "One JSON per video the ops portal sends to the Growth Desk ('Send to Growth Desk'). Written last, after the media, next to it: s3://pln-dam/social-agent/media/inbox/<source>/<id>.json beside <id>.<mp4|mov|m4v|webm>. Writer: ops portal src/lib/services/social-agent/send.ts. Reader: pln_agent/media_inbox.py. Unknown fields are ignored by the reader; a breaking change is a new version.",
+  "x-location": "s3://pln-dam/social-agent/media/inbox/<source>/<id>.json",
+  "x-writer": "ops portal: src/lib/services/social-agent/send.ts (buildSidecar)",
+  "x-reader": "social-growth-agent: pln_agent/media_inbox.py (import_inbox)",
+  "type": "object",
+  "required": ["version", "source", "source_id", "brand", "title", "rights", "sent_by"],
+  "properties": {
+    "version": {"const": 1},
+    "source": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Sending module: dam | clip-library | episodes | photos | ..."},
+    "source_id": {"type": "string", "minLength": 1, "maxLength": 1024, "description": "The sending module's id; stable, so sending twice changes nothing"},
+    "brand": {"type": "string", "minLength": 1, "description": "Agent brand id, show slug or brand name; unknown falls back to PLN"},
+    "title": {"type": "string", "maxLength": 200},
+    "description": {"type": "string", "maxLength": 4000, "description": "What happens in the video; the writers may only use this"},
+    "event_name": {"type": "string", "maxLength": 200},
+    "event_date": {"type": ["string", "null"], "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$", "description": "YYYY-MM-DD, or empty when unknown"},
+    "kind": {"type": "string", "description": "\"master\" = long-form footage for the auto-clipper; anything else is a clip"},
+    "duration_s": {"type": "number", "exclusiveMinimum": 0},
+    "width": {"type": "integer", "minimum": 1},
+    "height": {"type": "integer", "minimum": 1},
+    "sha256": {"type": "string"},
+    "transcript_path": {"type": "string", "description": "An .srt/.vtt for the whole master"},
+    "people": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": ["name", "verified"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 120},
+          "verified": {"type": "boolean", "description": "true only when a person confirmed who it is"}
+        }
+      }
+    },
+    "rights": {
+      "type": "object",
+      "description": "Cleared only when pln_owned is true, or license and owner are both named; otherwise the asset arrives blocked",
+      "properties": {
+        "pln_owned": {"type": "boolean"},
+        "license": {"type": "string"},
+        "owner": {"type": "string"},
+        "territory": {"type": "array", "items": {"type": "string"}},
+        "music_cleared": {"type": "boolean"},
+        "expires_at": {"type": ["string", "null"]}
+      }
+    },
+    "ideas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "platform": {"type": "string"},
+          "hook": {"type": "string"},
+          "caption": {"type": "string"}
+        }
+      }
+    },
+    "sent_by": {"type": "string", "minLength": 1},
+    "sent_at": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}", "description": "ISO 8601 time"}
+  }
+}
