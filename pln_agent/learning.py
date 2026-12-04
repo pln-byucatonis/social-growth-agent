@@ -4,6 +4,10 @@ For each account, the angle the writers' room picked for every live post in the 
 post's headline result against the account's typical post (pln_agent/results.py: views, else reach, at the latest
 checkpoint). An angle needs MIN_POSTS posts before anything is said. The writers get one line: lean on the angles that
 beat typical, avoid the ones that trail it. Recomputed weekly into settings_kv `learning:angles:<account>`.
+
+Controlled tests outrank this: a Growth Lab winner on `angle`, `caption` or `hook_style` (settings_kv
+`learning:experiments:<account>`, written by growth_lab.feed) is told to the writers as tested, and where the
+observational angle stats disagree with a tested angle, the test wins (`merge`).
 """
 from __future__ import annotations
 
@@ -60,22 +64,56 @@ def refresh(db: DB, force: bool = False) -> dict:
                     continue
             except (ValueError, KeyError):
                 pass
-        r = angles(db, acc)
+        r = merge(angles(db, acc), _tests(db, acc))
         db.kv_set(KEY + acc, json.dumps(r), "learning")
         out[acc] = {"win": r["win"], "lose": r["lose"]}
     return out
+
+
+def _tests(db: DB, account_id: str) -> dict:
+    from .growth_lab import tested
+    return {k: v for k, v in tested(db, account_id).items() if k in ("angle", "caption", "hook_style")}
+
+
+def merge(obs: dict, tests: dict) -> dict:
+    """Observational angle stats with experiment winners on top: a tested winner is never told to avoid,
+    a tested loser is never told to lean on."""
+    r = dict(obs)
+    t = tests.get("angle")
+    if t:
+        r["win"] = [a for a in (r.get("win") or []) if a != t["loser"]]
+        r["lose"] = [a for a in (r.get("lose") or []) if a != t["winner"]]
+    r["tested"] = tests
+    return r
+
+
+def _pct(x: dict) -> str:
+    return f"{x['lift']:.0%} (n={x['n_winner']} vs {x['n_loser']})"
+
+
+def tested_line(tests: dict) -> str:
+    parts = []
+    if (t := tests.get("angle")):
+        parts.append(f"the '{t['winner']}' angle beat '{t['loser']}' by {_pct(t)}")
+    if (t := tests.get("caption")):
+        parts.append(f"{t['winner'].replace('_', ' ')} captions beat {t['loser'].replace('_', ' ')} captions by {_pct(t)}")
+    if (t := tests.get("hook_style")):
+        parts.append(f"'{t['winner']}' hooks beat '{t['loser']}' hooks by {_pct(t)}")
+    return ("Tested on this account (controlled experiments — follow these): " + "; ".join(parts) + ".") if parts else ""
 
 
 def writer_line(db: DB, account_id: str) -> str:
     try:
         r = json.loads(db.kv_get(KEY + account_id) or "{}")
     except ValueError:
-        return ""
+        r = {}
+    r = merge(r, _tests(db, account_id))  # a test that concluded since the weekly refresh counts now
     st = r.get("angles") or {}
-    fmt = lambda a: f"{a} ({st[a]['median_vs']}x typical over {st[a]['n']} posts)"  # noqa: E731
+    fmt = lambda a: f"{a} ({st[a]['median_vs']}x typical over {st[a]['n']} posts)" if a in st else a  # noqa: E731
     parts = []
     if r.get("win"):
         parts.append("angles that beat this account's typical post: " + "; ".join(fmt(a) for a in r["win"]))
     if r.get("lose"):
         parts.append("angles that trail it, avoid unless the clip demands it: " + "; ".join(fmt(a) for a in r["lose"]))
-    return ("What this account's results say — " + ". ".join(parts) + ".") if parts else ""
+    obs = ("What this account's results say — " + ". ".join(parts) + ".") if parts else ""
+    return " ".join(x for x in (tested_line(r["tested"]), obs) if x)

@@ -215,9 +215,16 @@ def _require(db: DB, account_id: str) -> dict:
     return acc
 
 
-def publish_eligibility(acc: dict, settings: Settings, kill_switch: bool) -> tuple[bool, list[str]]:
-    """Can a LIVE publish go to this account right now? Returns (ok, blocking reasons)."""
+def publish_eligibility(acc: dict, settings: Settings, kill_switch: bool, db=None) -> tuple[bool, list[str]]:
+    """Can a LIVE publish go to this account right now? Returns (ok, blocking reasons). With `db`, a TikTok, YouTube,
+    X or LinkedIn post also waits for its platform to be marked ready (pln_agent.platforms): until then it's a rehearsal."""
     reasons = []
+    if db is not None:
+        from .platforms import gate_reason, is_gated
+        if is_gated(acc.get("platform") or ""):
+            why = gate_reason(db, acc["platform"])
+            if why:
+                reasons.append(why)
     if kill_switch:
         reasons.append("emergency stop is ON")
     if settings.dry_run:

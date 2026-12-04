@@ -269,7 +269,9 @@ def edit(db: DB, v: dict, asset: dict, notes: str = "", src: str | None = None) 
     content = images(sh) + [{"type": "text", "text": _brief(db, v, asset, a, b, notes)}]
     last = None
     for _ in range(2):  # one retry when the answer can't be used
-        raw = _llm(SYSTEM, [{"role": "user", "content": content}], 1500)
+        from .cost import context as cost_context
+        with cost_context(db, "editor", v["variant_id"], v.get("asset_id")):  # cost per post
+            raw = _llm(SYSTEM, [{"role": "user", "content": content}], 1500)
         try:
             ed = _keep_pick(check(_json(raw), a, b, (v.get("validation") or {}).get("spec") or {}), asset)
             ed = {**ed, "window": [a, b], "frames": len(fr),

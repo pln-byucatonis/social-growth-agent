@@ -362,6 +362,42 @@ TABLES: dict[str, list[tuple[str, str, str]]] = {
         ("picked", "json", ""),  # clip ids made into drafts
         ("note", "text", ""),
     ],
+    # Auto-clipper (pln_agent/clipper.py): long-form footage (a full episode, event footage) to find 9:16 clips in.
+    "clip_masters": [
+        ("master_id", "text", "PRIMARY KEY"),
+        ("asset_id", "text", ""),  # the master's own asset (flagged probe.clip_master, never drafted whole)
+        ("path", "text", ""),  # s3:// or local media
+        ("brand_id", "text", ""),
+        ("event_name", "text", ""),
+        ("event_date", "text", ""),
+        ("duration_s", "real", ""),
+        ("rights", "json", ""),  # {pln_owned, license, owner, territory, music_cleared, confirmed_by}
+        ("people", "json", ""),  # [{name, verified}] as given for the whole master
+        ("transcript_path", "text", ""),  # optional .srt/.vtt for the whole master
+        ("source", "text", ""),  # manual | media-inbox | episode-inbox
+        ("status", "text", ""),  # pending | analysing | done | failed
+        ("error", "text", ""),
+        ("created_by", "text", ""),
+        ("created_at", "ts", ""),
+        ("analysed_at", "ts", ""),
+        ("stats", "json", ""),  # what the detector saw: windows, signals, vision, cut, rights
+    ],
+    "clip_candidates": [
+        ("candidate_id", "text", "PRIMARY KEY"),
+        ("master_id", "text", ""),
+        ("start_s", "real", ""),  # seconds of the master
+        ("end_s", "real", ""),
+        ("payoff_s", "real", ""),
+        ("signals", "json", ""),  # {loudness, scene, keywords, vision, parts, ...}
+        ("score", "real", ""),  # 0-100
+        ("what", "text", ""),
+        ("status", "text", ""),  # candidate | queued (to cut) | cut | promoted (drafted) | rejected
+        ("asset_id", "text", ""),  # the cut clip's asset
+        ("thumb_path", "text", ""),
+        ("error", "text", ""),
+        ("created_at", "ts", ""),
+        ("updated_at", "ts", ""),
+    ],
     # Music library (pln_agent/music.py): beds a person has heard and approved, with where each one came from.
     "music_beds": [
         ("bed_id", "text", "PRIMARY KEY"),
@@ -610,7 +646,7 @@ TABLES: dict[str, list[tuple[str, str, str]]] = {
         ("category", "text", ""),
         ("sentiment", "text", ""),
         ("priority", "int", ""),
-        ("status", "text", ""),  # drafted | needs_answer | escalated | flagged_spam | no_action | approved | ignored | replied | simulated_reply | own
+        ("status", "text", ""),  # drafted | needs_answer | escalated | flagged_spam | no_action | approved | ignored | replied | simulated_reply | own | hide_approved | hidden | simulated_hide
         ("escalation", "text", ""),
         ("draft_reply", "text", ""),
         ("draft_gaps", "json", ""),
@@ -620,6 +656,10 @@ TABLES: dict[str, list[tuple[str, str, str]]] = {
         ("replied_at", "ts", ""),
         ("send_result", "json", ""),
         ("fetched_at", "ts", ""),
+        ("kind", "text", ""),  # comment | reply | mention
+        ("draft_source", "text", ""),  # llm | template | edited
+        ("risk", "json", ""),  # {risk: low|medium|high, reasons: [...]}
+        ("context", "json", ""),  # {caption, permalink, thumbnail, title}: what the comment is on
     ],
     # Publishing Strategist: configurable starting cadence + the current measured recommendation.
     "cadence": [
@@ -634,6 +674,27 @@ TABLES: dict[str, list[tuple[str, str, str]]] = {
         ("evidence", "json", ""),
         ("updated_at", "ts", ""),
     ],
+    # Cost per post: every model call's tokens (pln_agent/cost.py), tagged with the post it was for when known.
+    "llm_usage": [
+        ("id", "pk", ""),
+        ("at", "ts", ""),
+        ("model", "text", ""),
+        ("input_tokens", "int", ""),
+        ("output_tokens", "int", ""),
+        ("purpose", "text", ""),  # writers_room | editor | critic | copy_refine | ... (null = not tagged)
+        ("variant_id", "text", ""),
+        ("asset_id", "text", ""),
+    ],
+    # ... and every render's wall-clock seconds (render_variant).
+    "render_usage": [
+        ("id", "pk", ""),
+        ("at", "ts", ""),
+        ("variant_id", "text", ""),
+        ("asset_id", "text", ""),
+        ("cut", "text", ""),
+        ("status", "text", ""),
+        ("seconds", "real", ""),
+    ],
 }
 
 INDEXES = [
@@ -645,6 +706,7 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS ix_posts_account ON posts(account_id, published_at)",
     "CREATE INDEX IF NOT EXISTS ix_scout_source ON scout_moments(source_id, potential)",
     "CREATE INDEX IF NOT EXISTS ix_scout_brand ON scout_moments(brand_id, potential)",
+    "CREATE INDEX IF NOT EXISTS ix_clip_candidates_master ON clip_candidates(master_id, score)",
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_experiment_arms_variant ON experiment_arms(variant_id)",
     "CREATE INDEX IF NOT EXISTS ix_team_messages_thread ON team_messages(thread_id, id)",
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_team_tasks_action ON team_tasks(thread_id, action_index)",
@@ -654,6 +716,8 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS ix_comments_created ON comments(created_at)",
     "CREATE INDEX IF NOT EXISTS ix_jobs_state ON publish_jobs(state, next_attempt_at)",
     "CREATE INDEX IF NOT EXISTS ix_sched_slot ON schedules(slot_at)",
+    "CREATE INDEX IF NOT EXISTS ix_llm_usage_at ON llm_usage(at)",
+    "CREATE INDEX IF NOT EXISTS ix_render_usage_at ON render_usage(at)",
 ]
 
 # Timestamps are stored as ISO-8601 TEXT on every backend: the engine compares and

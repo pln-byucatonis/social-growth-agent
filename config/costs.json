@@ -1,0 +1,12 @@
+{
+  "_note": "ESTIMATED prices used for the gauge's cost per post. Token prices are Anthropic's list prices per 1M tokens (USD) for the Claude models referenced in code; Amazon Bedrock bills Claude separately and its rates (and cross-region / global endpoint rates) can differ, so check the AWS bill and correct these. A model id is matched after dropping its region prefix (us./global./eu./apac.) and 'anthropic.', then by the longest key it starts with. The render rate is an estimate for an AWS CodeBuild general1.large Linux build minute; change it to match the task runner actually used.",
+  "currency": "USD",
+  "estimated": true,
+  "llm_per_1m_tokens": {
+    "claude-opus-5-5": {"input": 4.0, "output": 20.0},
+    "claude-opus-4-6": {"input": 5.0, "output": 25.0},
+    "claude-sonnet-4-6": {"input": 3.0, "output": 15.0},
+    "default": {"input": 5.0, "output": 25.0}
+  },
+  "render_per_minute": 0.02
+}

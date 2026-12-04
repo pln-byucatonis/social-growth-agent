@@ -10,7 +10,8 @@
 <div class="kpi"><div class="v">{{ ((g.autopilot_share * 100)|round|int ~ '%') if g.autopilot_share is not none else '—' }}</div><div class="l">Approved by autopilot</div></div>
 <div class="kpi"><div class="v">{{ (g.lag_hours_median ~ ' h') if g.lag_hours_median is not none else '—' }}</div><div class="l">Footage to post (median{{ ', ' ~ g.lag_n ~ ' posts' if g.lag_n }})</div></div>
 <div class="kpi"><div class="v">{{ g.waiting }}</div><div class="l">Waiting for review</div></div>
-<div class="kpi"><div class="v">{{ g.scheduled }}</div><div class="l">Booked to go out</div></div></div>
+<div class="kpi"><div class="v">{{ g.scheduled }}</div><div class="l">Booked to go out</div></div>
+<div class="kpi"><div class="v">{{ ('$%.2f'|format(g.cost_per_post)) if g.cost_per_post is not none else '—' }}</div><div class="l">Cost per post (estimated)</div></div></div>
 {% if problems %}<div class="card"><div class="ch"><h2>Problems right now</h2></div><ul class="list">{% for p in problems %}<li><div class="body"><b>{{ p.title }}</b>{% if p.detail %}<span class="sub">{{ p.detail }}</span>{% endif %}</div><a class="chip" href="{{ base }}{{ p.link }}">Open</a></li>{% endfor %}</ul></div>{% endif %}
 <div class="card"><div class="ch"><h2>Live posts a day</h2></div>
 <div class="gbars" role="img" aria-label="Live posts per day">{% for d, n in g.per_day.items() %}<div class="gbar" title="{{ d }}: {{ n }}"><i style="height:{{ (n / mx * 100)|round|int }}%"></i><span>{{ d[8:] }}</span></div>{% endfor %}</div></div>
@@ -18,5 +19,11 @@
 {% if g.followers %}<div class="tw"><table class="stack"><thead><tr><th>Account</th><th>Now</th><th>7 days ago</th><th>Change</th></tr></thead><tbody>
 {% for f in g.followers %}<tr><td>{{ f.account_id|acct }}</td><td>{{ '{:,.0f}'.format(f.now) if f.now is not none else '—' }}</td><td>{{ '{:,.0f}'.format(f.week_ago) if f.week_ago is not none else '—' }}</td><td>{{ ('{:+,.0f}'.format(f.change)) if f.change is not none else '—' }}</td></tr>{% endfor %}
 </tbody></table></div>{% else %}<div class="empty">No follower counts recorded yet.</div>{% endif %}</div>
-<p class="faint small">Cost per post isn't recorded yet, so it isn't shown.</p>
+<div class="card"><div class="ch"><h2>Cost per post</h2></div>
+{% if g.cost %}<p><b>{{ ('$%.2f'|format(g.cost_per_post)) if g.cost_per_post is not none else '—' }}</b> a live post over {{ g.days }} days: ${{ '%.2f'|format(g.cost.total_usd) }} spent ({{ '$%.2f'|format(g.cost.llm_usd) }} on {{ g.cost.llm_calls }} model calls, {{ '$%.2f'|format(g.cost.render_usd) }} on {{ g.cost.render_minutes }} render minutes) over {{ g.posts }} live posts.{% if g.cost.estimated %} <span class="faint small">Estimated prices (config/costs.json), not the AWS bill.</span>{% endif %}</p>
+{% if g.cost.by_model %}<div class="tw"><table class="stack"><thead><tr><th>Model</th><th>Calls</th><th>Tokens in / out</th><th>Cost</th></tr></thead><tbody>
+{% for m in g.cost.by_model %}<tr><td>{{ m.model }}</td><td>{{ m.calls }}</td><td>{{ '{:,}'.format(m.input_tokens) }} / {{ '{:,}'.format(m.output_tokens) }}</td><td>${{ '%.2f'|format(m.usd) }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="small">By job: {% for p in g.cost.by_purpose %}{{ p.purpose|replace('_', ' ') }} ${{ '%.2f'|format(p.usd) }} ({{ p.calls }} calls){{ '; ' if not loop.last }}{% endfor %}</p>{% endif %}
+{% else %}<div class="empty">No model calls or renders recorded yet.</div>{% endif %}</div>
 {% endblock %}

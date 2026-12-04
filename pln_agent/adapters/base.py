@@ -139,9 +139,10 @@ class BaseAdapter:
     app_review_blockers: list[str] = []
     supports_video_publish = True
 
-    def __init__(self, transport: Callable[[HttpRequest], HttpResponse] | None = None, settings=None):
+    def __init__(self, transport: Callable[[HttpRequest], HttpResponse] | None = None, settings=None, db=None):
         self.transport = transport or urllib_transport
         self.settings = settings
+        self.db = db  # optional: lets an adapter read the Platforms page switches (pln_agent.platforms)
 
     def capabilities(self) -> dict:
         return {"platform": self.platform, "video_publish": self.supports_video_publish, "requirements": self.requirements,

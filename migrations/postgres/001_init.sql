@@ -348,6 +348,43 @@ CREATE TABLE IF NOT EXISTS moment_searches (
   note TEXT
 );
 
+CREATE TABLE IF NOT EXISTS clip_masters (
+  master_id TEXT PRIMARY KEY,
+  asset_id TEXT,
+  path TEXT,
+  brand_id TEXT,
+  event_name TEXT,
+  event_date TEXT,
+  duration_s DOUBLE PRECISION,
+  rights JSONB,
+  people JSONB,
+  transcript_path TEXT,
+  source TEXT,
+  status TEXT,
+  error TEXT,
+  created_by TEXT,
+  created_at TEXT,
+  analysed_at TEXT,
+  stats JSONB
+);
+
+CREATE TABLE IF NOT EXISTS clip_candidates (
+  candidate_id TEXT PRIMARY KEY,
+  master_id TEXT,
+  start_s DOUBLE PRECISION,
+  end_s DOUBLE PRECISION,
+  payoff_s DOUBLE PRECISION,
+  signals JSONB,
+  score DOUBLE PRECISION,
+  what TEXT,
+  status TEXT,
+  asset_id TEXT,
+  thumb_path TEXT,
+  error TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS music_beds (
   bed_id TEXT PRIMARY KEY,
   path TEXT,
@@ -611,7 +648,11 @@ CREATE TABLE IF NOT EXISTS comments (
   decided_at TEXT,
   replied_at TEXT,
   send_result JSONB,
-  fetched_at TEXT
+  fetched_at TEXT,
+  kind TEXT,
+  draft_source TEXT,
+  risk JSONB,
+  context JSONB
 );
 
 CREATE TABLE IF NOT EXISTS cadence (
@@ -625,6 +666,27 @@ CREATE TABLE IF NOT EXISTS cadence (
   rationale TEXT,
   evidence JSONB,
   updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS llm_usage (
+  id BIGSERIAL PRIMARY KEY,
+  at TEXT,
+  model TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  purpose TEXT,
+  variant_id TEXT,
+  asset_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS render_usage (
+  id BIGSERIAL PRIMARY KEY,
+  at TEXT,
+  variant_id TEXT,
+  asset_id TEXT,
+  cut TEXT,
+  status TEXT,
+  seconds DOUBLE PRECISION
 );
 
 CREATE INDEX IF NOT EXISTS ix_variants_state ON variants(state);
@@ -643,6 +705,8 @@ CREATE INDEX IF NOT EXISTS ix_scout_source ON scout_moments(source_id, potential
 
 CREATE INDEX IF NOT EXISTS ix_scout_brand ON scout_moments(brand_id, potential);
 
+CREATE INDEX IF NOT EXISTS ix_clip_candidates_master ON clip_candidates(master_id, score);
+
 CREATE UNIQUE INDEX IF NOT EXISTS ux_experiment_arms_variant ON experiment_arms(variant_id);
 
 CREATE INDEX IF NOT EXISTS ix_team_messages_thread ON team_messages(thread_id, id);
@@ -660,4 +724,8 @@ CREATE INDEX IF NOT EXISTS ix_comments_created ON comments(created_at);
 CREATE INDEX IF NOT EXISTS ix_jobs_state ON publish_jobs(state, next_attempt_at);
 
 CREATE INDEX IF NOT EXISTS ix_sched_slot ON schedules(slot_at);
+
+CREATE INDEX IF NOT EXISTS ix_llm_usage_at ON llm_usage(at);
+
+CREATE INDEX IF NOT EXISTS ix_render_usage_at ON render_usage(at);
 

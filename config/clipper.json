@@ -1,0 +1,27 @@
+{
+  "_note": "Auto-clipper (pln_agent/clipper.py): long-form masters (full episodes, event footage) become ranked 9:16 clips. Signals find candidate windows (crowd/commentary loudness peaks, scene-cut density, transcript keywords), a vision pass looks at the best few, the top ones are cut and drafted for review. Rights come from the master: a blocked master gets candidates but no drafts.",
+  "master_min_duration_s": 300,
+  "_episode_master_bucket_note": "Episode sidecars name their master as a bare key (\"PLNstudio/...mp4\"). Set the bucket it lives in to clip every episode master; empty = only sidecars with media.master / master_path / an s3:// master are clipped.",
+  "episode_master_bucket": "",
+  "window": {"min_s": 8, "max_s": 45, "lead_in_s": 7, "tail_s": 5, "extend_ratio": 0.5},
+  "max_windows": 40,
+  "survey_top": 20,
+  "cut_top": 6,
+  "min_score_to_cut": 45,
+  "require_vision": true,
+  "scene_threshold": 0.35,
+  "scene_width": 320,
+  "loudness_range_lu": 10,
+  "scene_density_full": 3,
+  "weights": {"loudness": 0.25, "scene": 0.1, "keywords": 0.15, "vision": 0.35, "duration_fit": 0.05, "personality": 0.05, "learned": 0.05},
+  "prescore_weights": {"loudness": 0.55, "scene": 0.2, "keywords": 0.25},
+  "keywords": [
+    {"pattern": "\\bko\\b|knock(ed)? ?out|\\bfinish(es|ed)?\\b|stoppage", "weight": 0.9, "label": "finish"},
+    {"pattern": "\\btap(s|ped)?( out)?\\b|submission|submits", "weight": 0.95, "label": "submission"},
+    {"pattern": "\\bace\\b|hole[- ]in[- ]one|holes? it|drains? it", "weight": 0.95, "label": "ace"},
+    {"pattern": "\\bcrash(es|ed)?\\b|wipe ?out", "weight": 0.8, "label": "crash"},
+    {"pattern": "\\brecord\\b|personal best|never been done", "weight": 0.8, "label": "record"},
+    {"pattern": "oh my|no way|unbelievable|are you kidding|what a", "weight": 0.7, "label": "commentary spike"},
+    {"pattern": "\\bwins?\\b|winner|champion", "weight": 0.6, "label": "win"}
+  ]
+}

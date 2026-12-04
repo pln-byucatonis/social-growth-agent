@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% block title %}Clipper{% endblock %}{% block body %}
+<style>.cl-thumb{width:54px;aspect-ratio:9/16;object-fit:cover;background:#000;border-radius:6px;flex:none}.cl-row{display:flex;gap:10px;align-items:flex-start}.cl-sig{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}</style>
+<div class="ph"><div class="t"><div class="eyebrow">Content · Make</div><h1>Clipper</h1>
+<p>Full episodes and event footage become ranked 9:16 clips. For each master the runner reads the crowd and commentary loudness, the scene cuts and the transcript, cuts windows of {{ pol.window.min_s }}–{{ pol.window.max_s }} seconds around the peaks, has the vision model look at the best {{ pol.survey_top }}, and scores each 0–100. The top {{ pol.cut_top }} (score {{ pol.min_score_to_cut }}+, readable on a phone) are cut, cropped on the action and drafted, so they land in Approvals. A master whose rights aren't recorded gets candidates only, no drafts.</p></div></div>
+<div class="kpis"><div class="kpi"><div class="v">{{ masters|length }}</div><div class="l">Masters</div></div>
+<div class="kpi warn"><div class="v">{{ masters|selectattr('status', 'in', ['pending', 'analysing'])|list|length }}</div><div class="l">Waiting for the runner</div></div>
+{% set ns = namespace(n=0) %}{% for m in masters %}{% set ns.n = ns.n + m.counts.get('promoted', 0) %}{% endfor %}
+<div class="kpi ok"><div class="v">{{ ns.n }}</div><div class="l">Clips drafted</div></div></div>
+
+<div class="card"><div class="ch"><h2>Clip this</h2></div>
+<form method="post" action="{{ base }}/clipper/add" class="fbar" style="flex-wrap:wrap">
+<label style="flex:1 1 100%">Master <input name="path" required style="width:100%" placeholder="s3://bucket/path/to/full-episode.mp4 (or a local file)"></label>
+<label>Brand <select name="brand">{% for b in brands %}<option value="{{ b }}">{{ b }}</option>{% endfor %}</select></label>
+<label>Event <input name="event_name" placeholder="e.g. CarJitsu Fall Card"></label>
+<label>Date <input name="event_date" type="date"></label>
+<label><input type="checkbox" name="pln_owned" value="1" checked> PLN owns this footage</label>
+<label>Or licence <input name="license" size="14"></label><label>Owner <input name="owner" size="14"></label>
+<label>People <input name="people" placeholder="Names, comma separated (unverified)"></label>
+<label>Transcript <input name="transcript_path" placeholder=".srt/.vtt (optional)"></label>
+{% if not user %}<input name="actor" placeholder="Your name" required style="width:110px">{% endif %}
+<button class="primary">Clip this</button></form></div>
+
+{% for m in masters %}<div class="card" id="{{ m.master_id }}"><details {{ 'open' if open_id == m.master_id or masters|length == 1 }}>
+<summary class="ch" style="cursor:pointer"><h2 style="display:inline">{{ m.event_name or m.path.rsplit('/', 1)[-1] }}</h2>
+<span class="chip {{ 'ok' if m.status == 'done' else ('bad' if m.status == 'failed' else 'info') }}">{{ m.status }}</span>
+<span class="small muted">{{ m.brand_id }}{% if m.event_date %} · {{ m.event_date }}{% endif %}{% if m.duration_s %} · {{ m.duration_fmt }}{% endif %} · {{ m.source }}
+· {{ m.candidates|length }} found{% for st in ['queued', 'cut', 'promoted', 'rejected'] %}{% if m.counts.get(st) %} · {{ m.counts[st] }} {{ st }}{% endif %}{% endfor %}</span>
+{% if not m.rights_ok %}<span class="chip warn" title="Record the licence in Assets &amp; rights">rights blocked: no drafts</span>{% endif %}</summary>
+<div class="fbar"><span class="small muted">{{ m.path }}</span>
+{% if m.stats %}<span class="small muted">{{ m.stats.get('windows', 0) }} windows · {{ m.stats.get('scene_cuts', 0) }} scene cuts · {{ m.stats.get('keyword_hits', 0) }} keyword hits · vision {{ m.stats.get('vision', 'not run') }}</span>{% endif %}
+<form method="post" action="{{ base }}/clipper/{{ m.master_id }}/rerun" class="inline">{% if not user %}<input name="actor" placeholder="Your name" required style="width:110px">{% endif %}<button class="sm">Re-run</button></form></div>
+{% if m.error %}<div class="flash err">{{ m.error }}</div>{% endif %}
+{% if m.stats and m.stats.get('note') %}<p class="small muted">{{ m.stats.note }}</p>{% endif %}
+{% if m.candidates %}<div class="tw"><table class="stack"><thead><tr><th>Moment</th><th>Score</th><th>Signals</th><th></th></tr></thead><tbody>
+{% for c in m.candidates %}<tr><td data-l="Moment"><div class="cl-row">{% if c.thumb_url %}<img src="{{ c.thumb_url }}" class="cl-thumb" alt="">{% endif %}
+<div><b>{{ c.start_fmt }}–{{ c.end_fmt }}</b> <span class="small muted">payoff {{ c.payoff_fmt }}</span>
+<span class="sub">{{ c.what or 'No description yet' }}</span>
+{% if c.asset_id %}<span class="sub"><a href="{{ base }}/asset/{{ c.asset_id }}">{{ c.asset_id }}</a></span>{% endif %}
+{% if c.error %}<span class="sub small" style="color:var(--bad, #c33)">{{ c.error }}</span>{% endif %}</div></div></td>
+<td data-l="Score" class="nowrap"><b>{{ c.score|round(0)|int }}</b> <span class="chip {{ 'ok' if c.status == 'promoted' else ('bad' if c.status == 'rejected' else ('info' if c.status in ['queued', 'cut'] else '')) }}">{{ c.status }}</span></td>
+<td data-l="Signals"><div class="cl-sig">{% set s = c.signals or {} %}
+<span class="chip" title="loudness above the master's median">loud {{ (s.get('loudness', 0) * 100)|round(0)|int }}</span>
+<span class="chip" title="scene cuts around it">cuts {{ (s.get('scene', 0) * 100)|round(0)|int }}</span>
+{% for k in s.get('keywords') or [] %}<span class="chip">{{ k }}</span>{% endfor %}
+{% if s.get('vision') %}<span class="chip {{ 'ok' if s.vision.readable else 'warn' }}">vision {{ s.vision.strength }}/10{{ '' if s.vision.readable else ", can't follow" }}</span>{% endif %}
+{% for n in s.get('notes') or [] %}<span class="chip warn">{{ n }}</span>{% endfor %}</div></td>
+<td class="act">{% if c.status in ['candidate', 'rejected'] %}<form method="post" action="{{ base }}/clipper/candidate/{{ c.candidate_id }}/promote" class="inline"><input type="hidden" name="master" value="{{ m.master_id }}">{% if not user %}<input name="actor" placeholder="Your name" required style="width:100px">{% endif %}<button class="sm primary" {{ 'disabled title="rights blocked"' if not m.rights_ok }}>Promote</button></form>{% endif %}
+{% if c.status == 'candidate' %}<form method="post" action="{{ base }}/clipper/candidate/{{ c.candidate_id }}/reject" class="inline"><input type="hidden" name="master" value="{{ m.master_id }}">{% if not user %}<input name="actor" placeholder="Your name" required style="width:100px">{% endif %}<button class="sm">Reject</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% elif m.status in ['pending', 'analysing'] %}<div class="empty">The runner hasn't looked at it yet.</div>{% else %}<div class="empty">No moments found.</div>{% endif %}
+</details></div>{% else %}<div class="card"><div class="empty">No masters yet. Add one above, or send footage with <code>"kind": "master"</code> through the media inbox.</div></div>{% endfor %}
+{% endblock %}

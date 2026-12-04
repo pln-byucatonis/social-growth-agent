@@ -8,6 +8,16 @@ Three ways an arm is decided:
   `commentary`, `captions_burned`, ...), compared within the experiment window.
 * weekly — the frequency test from the Publishing Strategist (each week is an arm).
 
+Copy tests: `caption` (a caption style per arm: question / statement / short / long / emoji / no_emoji, applied by a
+deterministic edit where one exists, else by a writers' room rewrite with the style as a note) and `angle` (a
+writers'-room angle per arm: the room's own draft from that angle is switched in, else a rewrite with the angle as a
+note). Neither calls a model here: rewrites are queued for the task runner.
+
+Auto-run (`experiments:auto`, on unless switched off): once a week each account with enough volume and no running
+test starts its top proposal, within a global cap. A concluded winner feeds the agents (`feed`): copy winners go to
+the writers through pln_agent/learning.py, a post_time winner moves the account's slot (pln_agent/publishing.py),
+everything else is recorded for the creative director and shown on the Experiments page.
+
 Reading uses the Creative DB evidence rule: seeded permutation test on medians, Benjamini–Hochberg across
 the experiments read together, ≥5 posts per arm before anything is said, ≥8 and q<0.05 for conclusive. Only
 per-1k-view rates count. A conclusive or suggestive result is written to the Knowledge Engine as
@@ -15,6 +25,8 @@ per-1k-view rates count. A conclusive or suggestive result is written to the Kno
 """
 from __future__ import annotations
 
+import json
+import re
 import statistics
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -33,6 +45,30 @@ LAYOUTS = {"A": "crop", "B": "stack"}  # `layout`: full-bleed 9:16 crop vs the w
 DEFAULT_OUTCOME = "engagements_per_1k_views"
 MAX_WEEKS = 6  # an experiment that still lacks sample after this is closed as inconclusive
 ASSIGNABLE = ("in_review", "needs_fix")
+
+# `caption`: style -> the note the writers get when the caption has to be rewritten into it
+CAPTION_STYLES = {"question": "end the caption with one question that invites comments",
+                  "statement": "no question anywhere in the caption: end on a statement",
+                  "short": "the caption is one short sentence",
+                  "long": "the caption is three or four sentences that set up the stakes, then the question",
+                  "emoji": "use one or two fitting emojis in the caption",
+                  "no_emoji": "no emojis in the caption"}
+_CAPTION_ALIASES = {"questions": "question", "statements": "statement", "none": "no_emoji", "no emoji": "no_emoji",
+                    "no emojis": "no_emoji", "emojis": "emoji", "no-emoji": "no_emoji"}
+COPY_VARIABLES = ("caption", "angle", "hook_style")  # tests that change the words; never auto-approved (autopilot.py)
+NOTE_PREFIX = "Growth Lab test arm"
+
+AUTO_KEY = "experiments:auto"          # "off" stops auto-run; anything else (or nothing) is on
+AUTO_LAST = "experiments:auto:last"
+ASSIGN_LAST = "experiments:assign:last"
+AUTO_EVERY_DAYS = 7
+AUTO_GLOBAL_CAP = 6                    # running auto-started tests across all accounts (team param growth_lab.auto_global_cap)
+AUTO_MIN_POSTS = 4                     # posts in the last 28 days before an account gets an auto test (growth_lab.auto_min_posts)
+AUTO_REST_WEEKS = 8                    # a variable just tested on an account isn't auto-tested there again for this long
+AUTO_PRIORITY = ("angle", "caption", "hook_style", "cut", "post_type", "layout", "story_companion")
+ASSIGN_EVERY_S = 600                   # worker tick: top up arms with new drafts at most this often
+FEED_KEY = "learning:experiments:"     # + account_id -> {"tests": {variable: winner}}; read by learning.py
+SLOT_OVERRIDE = "slots:override:"      # + account_id -> {"slot": "HH:MM", "replaces": "HH:MM"}; read by publishing.py
 
 
 def _res(e: dict) -> dict:
@@ -57,6 +93,7 @@ def create(db: DB, account_id: str, variable: str, arms: dict[str, str], hypothe
     acc = db.get("accounts", "account_id", account_id)
     if not acc:
         raise KeyError(account_id)
+    arms = _normalise_arms(variable, arms)
     start = start or datetime.now(timezone.utc).date()
     labels = list(arms)
     e = {"experiment_id": f"lab-{uuid.uuid4().hex[:8]}", "week_start": start.isoformat(), "platform": acc["platform"],
@@ -70,6 +107,43 @@ def create(db: DB, account_id: str, variable: str, arms: dict[str, str], hypothe
     if mode == "assigned":
         assign(db, e["experiment_id"], actor)
     return db.get("experiments", "experiment_id", e["experiment_id"])
+
+
+def caption_style(x: str) -> str | None:
+    k = re.sub(r"\s+", " ", (x or "").strip().lower()).replace("-", "_") if x else ""
+    k = _CAPTION_ALIASES.get(k, _CAPTION_ALIASES.get(k.replace("_", " "), k.replace(" ", "_")))
+    return k if k in CAPTION_STYLES else None
+
+
+def angle_key(x: str) -> str | None:
+    """One of the writers' room angles, as learning.py names it ("stakes", "pov", "debate"...)."""
+    from .writers_room import ANGLES
+    k = (x or "").split(":")[0].strip().lower()
+    keys = [a.split(":")[0].strip().lower() for a in ANGLES]
+    return next((a for a in keys if k and (a == k or k in a)), None)
+
+
+def _normalise_arms(variable: str, arms: dict[str, str]) -> dict[str, str]:
+    if variable == "caption":
+        out = {a: caption_style(v) for a, v in arms.items()}
+        bad = [arms[a] for a, v in out.items() if not v]
+        if bad:
+            raise ValueError(f"caption arms are caption styles ({', '.join(CAPTION_STYLES)}); not: {', '.join(bad)}")
+    elif variable == "angle":
+        from .writers_room import ANGLES
+        out = {a: angle_key(v) for a, v in arms.items()}
+        bad = [arms[a] for a, v in out.items() if not v]
+        if bad:
+            raise ValueError("angle arms are writers' room angles (" + ", ".join(x.split(":")[0] for x in ANGLES) + f"); not: {', '.join(bad)}")
+    else:
+        return arms
+    if len(set(out.values())) < len(out):
+        raise ValueError("each arm needs a different " + variable)
+    return out
+
+
+def _room(v: dict) -> dict:
+    return (v.get("treatment") or {}).get("writers_room") or {}
 
 
 def propose(db: DB) -> list[dict]:
@@ -108,6 +182,28 @@ def propose(db: DB) -> list[dict]:
             out.append({"account_id": aid, "variable": "hook_style", "mode": "assigned", "drafts": len(vs),
                         "arms": {"A": top[0], "B": top[1]},
                         "hypothesis": f"'{top[1]}' hooks beat '{top[0]}' hooks on engagement per 1k views"})
+        copy = [v for v in vs if not v.get("post_type") and v.get("writers_status") != "pending"]
+        asks = [v for v in copy if "?" in (v.get("caption") or "")]
+        if len(asks) >= 4 and (aid, "caption") not in running:
+            out.append({"account_id": aid, "variable": "caption", "mode": "assigned", "drafts": len(asks),
+                        "arms": {"A": "question", "B": "statement"}, "outcome": "comments_per_1k_views",
+                        "hypothesis": "Ending the caption on a question earns more comments per 1k views than a statement"})
+        roomed = [v for v in copy if len(_room(v).get("drafts") or []) >= 2]
+        if len(roomed) >= 4 and (aid, "angle") not in running:
+            picked: dict[str, int] = {}
+            offered: dict[str, int] = {}
+            for v in roomed:
+                r = _room(v)
+                for i, d in enumerate(r.get("drafts") or []):
+                    k = angle_key(d.get("angle") or "")
+                    if k and (d.get("score") or 0) > 0:
+                        (picked if i == r.get("pick") else offered)[k] = (picked if i == r.get("pick") else offered).get(k, 0) + 1
+            a = max(picked, key=picked.get, default=None)
+            b = max((k for k in offered if k != a), key=offered.get, default=None)
+            if a and b:
+                out.append({"account_id": aid, "variable": "angle", "mode": "assigned", "drafts": len(roomed),
+                            "arms": {"A": a, "B": b},
+                            "hypothesis": f"The '{b}' angle beats the room's usual '{a}' angle on engagement per 1k views"})
     return out
 
 
@@ -178,6 +274,88 @@ def _apply(db: DB, e: dict, v: dict, arm: str, actor: str) -> dict | None:
             except WorkflowError:
                 return None
         return {"hook_style": style, "hook": cand["text"]}
+    if e["variable"] in ("caption", "angle"):
+        if v.get("post_type") or v.get("writers_status") in ("pending", "running"):
+            return None  # the room is about to (re)write this one: assign it once its copy is settled
+        if e["variable"] == "caption":
+            return _apply_caption(db, v, res["arms"][arm], actor)
+        return _apply_angle(db, v, res["arms"][arm], actor)
+    return None
+
+
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
+_TAIL = re.compile(r"^\s*([#@]|🎥|https?://)")  # hashtags, credits, links: never part of the style
+
+
+def _split(caption: str) -> tuple[list[str], list[str]]:
+    """(sentences of the copy, trailing lines kept as they are)."""
+    lines = (caption or "").split("\n")
+    tail = []
+    while lines and (_TAIL.match(lines[-1]) or not lines[-1].strip()):
+        tail.insert(0, lines.pop())
+    body = " ".join(x.strip() for x in lines if x.strip())
+    return [x for x in re.split(r"(?<=[.!?…])\s+", body) if x.strip()], [t for t in tail if t.strip()]
+
+
+def caption_as(caption: str, style: str) -> str | None:
+    """The caption in this style by a plain edit, or None when only a rewrite can get there."""
+    sents, tail = _split(caption)
+    join = lambda xs: " ".join(xs) + ("\n\n" + "\n".join(tail) if tail else "")  # noqa: E731
+    if not sents:
+        return None
+    if style == "question":
+        return caption if any(x.rstrip().endswith("?") for x in sents) else None
+    if style == "statement":
+        keep = [x for x in sents if not x.rstrip().endswith("?")]
+        return (caption if len(keep) == len(sents) else join(keep)) if keep else None
+    if style == "short":
+        return caption if len(sents) == 1 else join(sents[:1])
+    if style == "long":
+        return caption if len(sents) >= 3 else None
+    if style == "emoji":
+        return caption if _EMOJI.search(caption or "") else None
+    if style == "no_emoji":
+        return re.sub(r"[ \t]{2,}", " ", _EMOJI.sub("", caption)).strip()
+    return None
+
+
+def _rewrite(db: DB, v: dict, note: str, actor: str) -> bool:
+    from .workflow import WorkflowError
+    from .writers_room import request_rewrite
+    try:
+        request_rewrite(db, v["variant_id"], f"{NOTE_PREFIX} — {note}", actor)
+    except WorkflowError:
+        return False
+    return True
+
+
+def _apply_caption(db: DB, v: dict, style: str, actor: str) -> dict | None:
+    from .workflow import WorkflowError, edit_variant
+    new = caption_as(v.get("caption") or "", style)
+    if new is None:
+        return {"caption": style, "how": "rewrite"} if _rewrite(db, v, CAPTION_STYLES[style], actor) else None
+    if new != (v.get("caption") or ""):
+        try:
+            edit_variant(db, v["variant_id"], {"caption": new}, actor)
+        except WorkflowError:
+            return None
+    return {"caption": style, "how": "edit"}
+
+
+def _apply_angle(db: DB, v: dict, angle: str, actor: str) -> dict | None:
+    from .writers_room import switch
+    room = _room(v)
+    drafts = room.get("drafts") or []
+    i = next((i for i, d in enumerate(drafts) if angle_key(d.get("angle") or "") == angle and (d.get("score") or 0) > 0), None)
+    if i is not None:
+        if room.get("pick") != i:
+            try:
+                switch(db, v["variant_id"], i, actor)
+            except ValueError:
+                return None
+        return {"angle": angle, "draft": i, "how": "switch"}
+    if _rewrite(db, v, f"write every draft from this angle: {angle}", actor):
+        return {"angle": angle, "how": "rewrite"}
     return None
 
 
@@ -301,6 +479,12 @@ def read(db: DB, persist: bool = True, today: date | None = None, actor: str = "
                                                                      "result": res})
         if best:
             _write_evidence(db, e, best, outcome_of(e), actor)
+        if status == "concluded" and best and best["evidence"] == "conclusive" and e["variable"] != "frequency" \
+                and not _res(e).get("fed"):
+            try:
+                feed(db, db.get("experiments", "experiment_id", eid), best, outcome_of(e), actor)
+            except Exception as ex:  # noqa: BLE001 — the read and its evidence stand; the feed is retried on no later read
+                db.audit(actor, "experiment_feed_failed", "experiments", eid, {"error": str(ex)[:300]})
     if persist and out:
         db.audit(actor, "experiments_read", "experiments", "", {"n": len(out), "concluded": sum(1 for o in out if o["status"] == "concluded")})
     return out
@@ -355,8 +539,155 @@ def stop(db: DB, experiment_id: str, actor: str, reason: str) -> None:
 
 
 def refresh(db: DB, actor: str = "growth-lab") -> dict:
-    """Worker step: top up assignments for new drafts, then read everything."""
+    """Worker step: start the week's auto tests, top up assignments for new drafts, then read everything."""
+    try:
+        auto = auto_start(db, actor)
+    except Exception as ex:  # noqa: BLE001 — auto-run must never stop the read
+        auto = {"error": str(ex)[:200]}
     n = sum(len(assign(db, e["experiment_id"], actor)) for e in db.all("experiments", "status='running'")
             if _res(e).get("mode") == "assigned")
     r = read(db, actor=actor)
-    return {"assigned": n, "read": len(r), "concluded": sum(1 for x in r if x["status"] == "concluded")}
+    return {"assigned": n, "read": len(r), "concluded": sum(1 for x in r if x["status"] == "concluded"),
+            "auto_started": [x["experiment_id"] for x in auto.get("started") or []]}
+
+
+def assign_due(db: DB, actor: str = "growth-lab", now: datetime | None = None) -> dict:
+    """Worker tick: put drafts into running arms as they arrive (cheap: one kv read most minutes)."""
+    now = now or datetime.now(timezone.utc)
+    last = db.kv_get(ASSIGN_LAST)
+    try:
+        if last and (now - datetime.fromisoformat(last)).total_seconds() < ASSIGN_EVERY_S:
+            return {"skipped": "recent"}
+    except (ValueError, TypeError):
+        pass
+    db.insert("settings_kv", {"key": ASSIGN_LAST, "value": now.replace(microsecond=0).isoformat(), "updated_at": now_iso(),
+                              "updated_by": actor}, upsert_key="key")  # no audit row every ten minutes
+    exps = [e for e in db.all("experiments", "status='running'") if _res(e).get("mode") == "assigned"]
+    return {"assigned": sum(len(assign(db, e["experiment_id"], actor)) for e in exps)} if exps else {"assigned": 0}
+
+
+# ---- auto-run -------------------------------------------------------------------------------------
+
+def auto_on(db: DB) -> bool:
+    return (db.kv_get(AUTO_KEY) or "on") != "off"
+
+
+def set_auto(db: DB, on: bool, actor: str) -> None:
+    db.kv_set(AUTO_KEY, "on" if on else "off", actor)
+
+
+def _recent_posts(db: DB, account_id: str, now: datetime) -> int:
+    since = (now - timedelta(days=28)).replace(microsecond=0).isoformat()
+    return (db.one("SELECT COUNT(*) AS n FROM posts WHERE account_id=? AND published_at >= ?", [account_id, since]) or {}).get("n") or 0
+
+
+def auto_start(db: DB, actor: str = "growth-lab", now: datetime | None = None, force: bool = False) -> dict:
+    """Weekly: each account with volume and no running test starts its top proposal, within the global cap."""
+    from .team_params import get as _param
+    now = now or datetime.now(timezone.utc)
+    if not auto_on(db):
+        return {"off": True, "started": []}
+    last = db.kv_get(AUTO_LAST)
+    if last and not force:
+        try:
+            if now - datetime.fromisoformat(last) < timedelta(days=AUTO_EVERY_DAYS):
+                return {"skipped": "ran this week", "started": []}
+        except (ValueError, TypeError):
+            pass
+    running = [e for e in db.all("experiments", "status IN ('running','planned') AND variable<>'frequency'") if _res(e).get("mode")]
+    busy = {e["account_id"] for e in running}
+    room = _param(db, "growth_lab", "auto_global_cap", AUTO_GLOBAL_CAP) - sum(1 for e in running if _res(e).get("auto"))
+    min_posts = _param(db, "growth_lab", "auto_min_posts", AUTO_MIN_POSTS)
+    rest = (now - timedelta(weeks=AUTO_REST_WEEKS)).date().isoformat()
+    tested = {(e["account_id"], e["variable"]) for e in db.all("experiments", "status IN ('concluded','inconclusive') AND week_start >= ?", [rest])}
+    by_acc: dict[str, list[dict]] = {}
+    for p in propose(db):
+        if (p["account_id"], p["variable"]) not in tested and p["variable"] in AUTO_PRIORITY:
+            by_acc.setdefault(p["account_id"], []).append(p)
+    started, skipped = [], {}
+    for aid in sorted(by_acc, key=lambda a: -max(p["drafts"] for p in by_acc[a])):  # most supply first
+        if room <= 0:
+            skipped[aid] = "global cap"
+            continue
+        if aid in busy:
+            skipped[aid] = "already running a test"
+            continue
+        if (n := _recent_posts(db, aid, now)) < min_posts:
+            skipped[aid] = f"{n} posts in 28 days < {min_posts}"
+            continue
+        p = min(by_acc[aid], key=lambda p: (AUTO_PRIORITY.index(p["variable"]), -p["drafts"]))
+        try:
+            e = create(db, aid, p["variable"], p["arms"], p["hypothesis"], actor, mode=p["mode"],
+                       outcome=p.get("outcome") or DEFAULT_OUTCOME, start=now.date())
+        except (KeyError, ValueError) as ex:
+            skipped[aid] = str(ex)[:120]
+            continue
+        res = _res(e)
+        res["auto"] = True
+        db.update("experiments", "experiment_id", e["experiment_id"], {"result": res})
+        started.append({"experiment_id": e["experiment_id"], "account_id": aid, "variable": p["variable"]})
+        busy.add(aid)
+        room -= 1
+    db.kv_set(AUTO_LAST, now.replace(microsecond=0).isoformat(), actor)
+    if started:
+        db.audit(actor, "experiments_auto_started", "experiments", "", {"started": started})
+    return {"started": started, "skipped": skipped}
+
+
+# ---- winners feed the agents ----------------------------------------------------------------------
+
+def winner_of(e: dict, row: dict) -> dict:
+    arms = _res(e).get("arms") or {}
+    up = (row["lift"] or 0) > 0
+    win, lose = (row["arm"], row["control"]) if up else (row["control"], row["arm"])
+    lift = (1 / (1 + row["lift"]) - 1) if not up and row["lift"] not in (None, -1) else abs(row["lift"] or 0)  # winner over loser
+    return {"experiment_id": e["experiment_id"], "variable": e["variable"], "winner": str(arms.get(win, win)),
+            "loser": str(arms.get(lose, lose)), "winner_arm": win, "loser_arm": lose, "lift": round(lift, 3),
+            "n_winner": row["n_arm"] if up else row["n_control"], "n_loser": row["n_control"] if up else row["n_arm"],
+            "q": row.get("q"), "evidence": row["evidence"], "at": now_iso(),
+            "weight": round(min(1.0, lift) * (1.0 if row["evidence"] == "conclusive" else 0.5), 3)}
+
+
+def tested(db: DB, account_id: str) -> dict[str, dict]:
+    """The latest winner per variable for this account (what `feed` recorded)."""
+    try:
+        return (json.loads(db.kv_get(FEED_KEY + account_id) or "{}").get("tests")) or {}
+    except ValueError:
+        return {}
+
+
+def feed(db: DB, e: dict, row: dict, outcome: str, actor: str = "growth-lab") -> str:
+    """A conclusive winner changes what the agents do next. Returns what changed, as shown on the page."""
+    w = {**winner_of(e, row), "outcome": outcome}
+    acct, var = e["account_id"], e["variable"]
+    tests = tested(db, acct)
+    tests[var] = w
+    db.kv_set(FEED_KEY + acct, json.dumps({"tests": tests, "at": now_iso()}), actor)
+    pct = f"{w['lift']:.0%}"
+    if var == "caption":
+        changed = f"writers now told: write {w['winner'].replace('_', ' ')} captions ({w['loser'].replace('_', ' ')} trailed by {pct})"
+    elif var == "angle":
+        changed = f"writers now told: lean on the '{w['winner']}' angle over '{w['loser']}' (+{pct})"
+    elif var == "hook_style":
+        changed = f"writers now told: '{w['winner']}' hooks beat '{w['loser']}' hooks (+{pct})"
+    elif var == "post_time":
+        db.kv_set(SLOT_OVERRIDE + acct, json.dumps({"slot": w["winner"], "replaces": w["loser"], "experiment_id": e["experiment_id"],
+                                                    "lift": w["lift"], "at": now_iso()}), actor)
+        changed = f"slot moved to {w['winner']} (was {w['loser']}; +{pct} {outcome.replace('_', ' ')})"
+    elif var == "cut":
+        changed = f"creative director now recommends cut {w['winner_arm']} ({w['winner']}) on this account (+{pct})"
+    else:
+        changed = f"recorded for the creative director: {var.replace('_', ' ')} '{w['winner']}' over '{w['loser']}' (+{pct})"
+    res = _res(e)
+    res["fed"] = {"changed": changed, "at": now_iso(), **{k: w[k] for k in ("winner", "loser", "lift", "n_winner", "n_loser")}}
+    db.update("experiments", "experiment_id", e["experiment_id"], {"result": res})
+    db.audit(actor, "experiment_fed", "experiments", e["experiment_id"], {"changed": changed})
+    return changed
+
+
+def director_line(db: DB, account_id: str) -> str:
+    """Tested creative choices (cut, layout, post type, Story) for the creative director's context."""
+    t = tested(db, account_id)
+    parts = [f"{v.replace('_', ' ')}: '{x['winner']}' beat '{x['loser']}' by {x['lift']:.0%} (n={x['n_winner']} vs {x['n_loser']})"
+             for v, x in t.items() if v in ("cut", "layout", "post_type", "story_companion")]
+    return ("Tested on this account — " + "; ".join(parts) + ".") if parts else ""

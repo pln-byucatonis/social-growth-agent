@@ -8,7 +8,9 @@ and each post on its own clears the bar:
   * none of the exceptions below, which always go to a person.
 
 Exceptions: sponsor content, any rights blocker or review flag, people named but not confirmed, a market/PREDCT
-(gambling-flagged) clip, validation errors, a post the writers' room hasn't scored, a lane with no history.
+(gambling-flagged) clip, validation errors, a post the writers' room hasn't scored, a lane with no history, and a
+post in an arm of a running Growth Lab test that changes the copy (caption, angle, hook style): its words are the
+untested side of a test, not a known-good variant, so a person reads them.
 
 Every autopilot approval is recorded with reviewer `policy:autopilot`, booked into the next open slot, listed on
 the Autopilot page and can be pulled back until it publishes. A pull-back counts as a reject, so the lane's
@@ -76,12 +78,22 @@ def exceptions(db: DB, v: dict) -> list[str]:
         why.append("market (PREDCT) clip")
     if (v.get("validation") or {}).get("errors"):
         why.append("validation errors")
+    test = in_copy_test(db, v["variant_id"])
+    if test:
+        why.append(f"copy under test ({test['variable']} experiment {test['experiment_id']}, arm {test['arm']})")
     s = critic_score(v)
     if s is None:
         why.append("not scored by the writers' room")
     elif s < CRITIC_BAR:
         why.append(f"critic {s:g} < {CRITIC_BAR:g}")
     return why
+
+
+def in_copy_test(db: DB, vid: str) -> dict | None:
+    from .growth_lab import COPY_VARIABLES
+    qs = ",".join("?" for _ in COPY_VARIABLES)
+    return db.one("SELECT a.arm, e.experiment_id, e.variable FROM experiment_arms a JOIN experiments e ON e.experiment_id=a.experiment_id "
+                  f"WHERE a.variant_id=? AND e.status='running' AND e.variable IN ({qs})", [vid, *COPY_VARIABLES])
 
 
 def is_on(db: DB) -> bool:

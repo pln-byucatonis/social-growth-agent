@@ -314,7 +314,7 @@ def tiktok_settings_page(request: Request, vid: str):
     except tiktok_post.TikTokPostError as e:
         problem = str(e)
     return page(request, "tiktok.html", v=v, acc=acc, info=info, problem=problem, labels=tiktok_post.PRIVACY_LABELS,
-                audited=tiktok_post.audited(), current=tiktok_post.chosen(v), duration=tiktok_post.duration(v),
+                audited=tiktok_post.audited(db()), current=tiktok_post.chosen(v), duration=tiktok_post.duration(v),
                 render_url=_render_url(request, v) if v.get("render_status") == "rendered" else "",
                 music_url=tiktok_post.MUSIC_URL, branded_url=tiktok_post.BRANDED_URL)
 
@@ -1183,6 +1183,76 @@ def curation_dismiss(request: Request, clip_id: str, brand: str = Form("carjitsu
     return back(request, f"/curation?brand={brand}", "Dismissed")
 
 
+@app.get("/clipper", response_class=HTMLResponse)
+def clipper_page(request: Request, master: str = ""):
+    """Auto-clipper: long-form masters, the moments found in each (ranked), and what was cut and drafted."""
+    from .. import clipper
+    from ..accounts import load_brands
+    from ..media import resolve_media
+    masters = clipper.overview(db())
+    for m in masters:
+        m["rights_ok"] = clipper.rights_for(db(), m).ok
+        for c in m["candidates"][:40]:
+            try:
+                c["thumb_url"] = resolve_media(c["thumb_path"], "image/jpeg") if c.get("thumb_path") else ""
+            except Exception:  # noqa: BLE001 — a preview frame is a nice-to-have
+                c["thumb_url"] = ""
+    return page(request, "clipper.html", masters=masters, open_id=master, pol=clipper.policy(),
+                brands=[b["brand_id"] for b in load_brands()])
+
+
+@app.post("/clipper/add")
+def clipper_add(request: Request, path: str = Form(...), brand: str = Form(...), event_name: str = Form(""),
+                event_date: str = Form(""), pln_owned: str = Form(""), license: str = Form(""), owner: str = Form(""),
+                people: str = Form(""), transcript_path: str = Form(""), actor: str = Form("")):
+    from .. import clipper
+    _admin(request)
+    try:
+        name = who(request, actor)
+        m = clipper.register(db(), path, brand, event_name.strip(), event_date.strip() or None,
+                             {"pln_owned": pln_owned == "1", "license": license.strip(), "owner": owner.strip(), "confirmed_by": name},
+                             people, source="manual", actor=name, transcript_path=transcript_path.strip())
+    except (clipper.ClipperError, WorkflowError) as e:
+        return back(request, "/clipper", err=str(e))
+    if os.environ.get("PLN_TASK_RUNNER_PROJECT"):
+        _kick_team_tasks()
+    return back(request, f"/clipper?master={m['master_id']}", "Added: the runner looks for its moments in the next few minutes.")
+
+
+@app.post("/clipper/{master_id}/rerun")
+def clipper_rerun(request: Request, master_id: str, actor: str = Form("")):
+    from .. import clipper
+    _admin(request)
+    try:
+        clipper.rerun(db(), master_id, who(request, actor))
+    except (clipper.ClipperError, WorkflowError) as e:
+        return back(request, "/clipper", err=str(e))
+    if os.environ.get("PLN_TASK_RUNNER_PROJECT"):
+        _kick_team_tasks()
+    return back(request, f"/clipper?master={master_id}", "Looking again: cut and turned-down moments stay as they are.")
+
+
+@app.post("/clipper/candidate/{candidate_id}/{action}")
+def clipper_candidate(request: Request, candidate_id: str, action: str, master: str = Form(""), reason: str = Form(""),
+                      actor: str = Form("")):
+    from .. import clipper
+    _admin(request)
+    try:
+        name = who(request, actor)
+        if action == "promote":
+            clipper.promote(db(), candidate_id, name)
+        elif action == "reject":
+            clipper.reject(db(), candidate_id, name, reason)
+        else:
+            raise clipper.ClipperError("unknown action")
+    except (clipper.ClipperError, WorkflowError) as e:
+        return back(request, f"/clipper?master={master}", err=str(e))
+    if action == "promote" and os.environ.get("PLN_TASK_RUNNER_PROJECT"):
+        _kick_team_tasks()
+    return back(request, f"/clipper?master={master}", "Queued: it is cut and drafted on the next runner pass; the drafts land in Approvals."
+                if action == "promote" else "Turned down: it won't be suggested again.")
+
+
 @app.get("/music", response_class=HTMLResponse)
 def music_page(request: Request, view: str = "pending"):
     """Music library: listen, approve or reject; add a licensed track. Only approved, licence-cleared beds play."""
@@ -1321,6 +1391,31 @@ def tiktok_export_save(request: Request, account_id: str = Form(...), filename: 
 def _admin(request: Request) -> None:
     if settings.agent_api_key and not request.state.admin:
         raise HTTPException(403, "ops admin required")
+
+
+@app.get("/platforms", response_class=HTMLResponse)
+def platforms_page(request: Request):
+    """TikTok, YouTube, X, LinkedIn: is each ready to post for real, what it waits on, and the rehearsals held meanwhile."""
+    from .. import platforms
+    d = db()
+    rows = platforms.overview(d)
+    for r in rows:
+        for x in r["rehearsals"]:
+            x["render_url"] = _render_url(request, x) if x.get("render_status") == "rendered" else ""
+    return page(request, "platforms.html", rows=rows, admin=bool(request.state.admin or not settings.agent_api_key))
+
+
+@app.post("/platforms/ready")
+def platforms_ready(request: Request, platform: str = Form(...), ready: str = Form(""), actor: str = Form("")):
+    from .. import platforms
+    _admin(request)
+    try:
+        platforms.set_ready(db(), platform, ready == "1", who(request, actor))
+    except (ValueError, WorkflowError) as e:
+        return back(request, "/platforms", err=str(e))
+    label = platforms.GATED[platform]["label"]
+    return back(request, "/platforms", f"{label} is ready: its posts go out for real once the account is authorized." if ready == "1"
+                else f"{label} is not ready: its posts are held as rehearsals.")
 
 
 @app.post("/oauth/app/{provider}")
@@ -1670,8 +1765,25 @@ def experiments_page(request: Request):
                 cadence.append(peer_cadence.for_account(d, aid, tz=settings.timezone))
             except Exception as e:  # noqa: BLE001 — one account's data must not break the page
                 cadence.append({"account_id": aid, "error": str(e)[:160]})
-    return page(request, "experiments.html", exps=exps, counts=counts, proposals=lab.propose(d), accs=accs, bg=bg_status("experiments"),
-                outcomes=lab.RATE_OUTCOMES, cadence=cadence)
+    # legacy experiments.py plan rows (no mode) stay hidden: Growth Lab tests only
+    groups = {"running": [e for e in exps if e["status"] in ("running", "planned")],
+              "concluded": [e for e in exps if e["status"] == "concluded"],
+              "other": [e for e in exps if e["status"] not in ("running", "planned", "concluded")]}
+    return page(request, "experiments.html", exps=exps, groups=groups, counts=counts, proposals=lab.propose(d), accs=accs,
+                bg=bg_status("experiments"), outcomes=lab.RATE_OUTCOMES, cadence=cadence, auto=lab.auto_on(d),
+                auto_last=d.kv_get(lab.AUTO_LAST) or "", caption_styles=lab.CAPTION_STYLES)
+
+
+@app.post("/experiments/auto")
+def experiments_auto(request: Request, on: str = Form(""), actor: str = Form("")):
+    from .. import growth_lab as lab
+    _admin(request)
+    try:
+        lab.set_auto(db(), on == "1", who(request, actor))
+    except WorkflowError as e:
+        return back(request, "/experiments", err=str(e))
+    return back(request, "/experiments", "Auto-run is on: each week, accounts with no running test start their top suggestion."
+                if on == "1" else "Auto-run is off: tests start only when someone starts them.")
 
 
 @app.post("/experiments/cadence/{account_id}")
@@ -1753,16 +1865,25 @@ def competitors_refresh(request: Request):
 
 
 @app.get("/community", response_class=HTMLResponse)
-def community_page(request: Request, status: str = ""):
+def community_page(request: Request, status: str = "", account: str = "", brand: str = "", platform: str = "",
+                   kind: str = "", risk: str = ""):
     import json as _json
     from .. import community as cm
     d = db()
-    sts = tuple(x for x in status.split(",") if x) or ("escalated", "needs_answer", "drafted", "approved")
-    rows = cm.queue(d, sts)
+    sts = tuple(x for x in status.split(",") if x) or cm.OPEN
+    rows = cm.inbox(d, sts, account=account, brand=brand, platform=platform, kind=kind, risk=risk)
     accs = {a["account_id"]: a for a in d.all("accounts")}
     raw = d.kv_get("community:faqs")
-    return page(request, "community.html", bg=bg_status("community"), rows=rows, accs=accs, s=cm.summary(d), faqs=_json.loads(raw) if raw else cm.faqs(d),
-                status=",".join(sts), cfg=cm.config())
+    f = {"status": status, "account": account, "brand": brand, "platform": platform, "kind": kind, "risk": risk}
+    return page(request, "community.html", bg=bg_status("community"), rows=rows, accs=accs, s=cm.summary(d), sla=cm.sla(d),
+                faqs=_json.loads(raw) if raw else cm.faqs(d), status=",".join(sts), cfg=cm.config(), f=f,
+                here="/community" + ("?" + urlencode({k: v for k, v in f.items() if v}) if any(f.values()) else ""),
+                comment_accounts=sorted({r["account_id"] for r in d.query("SELECT DISTINCT account_id FROM comments")}),
+                comment_brands=sorted({r["brand_id"] for r in d.query("SELECT DISTINCT brand_id FROM comments") if r["brand_id"]}))
+
+
+def _community_next(nxt: str) -> str:
+    return nxt if nxt.startswith("/community") and "//" not in nxt else "/community"
 
 
 @app.post("/community/refresh")
@@ -1779,15 +1900,34 @@ def community_refresh(request: Request):
     return back(request, "/community", "Fetching comments in the background — this page updates when it's done.")
 
 
+@app.post("/community/bulk-approve")
+def community_bulk_approve(request: Request, ids: list[str] = Form([]), actor: str = Form(""), next: str = Form("/community")):
+    from .. import community as cm
+    url = _community_next(next)
+    try:
+        r = cm.bulk_approve(db(), ids, who(request, actor))
+    except WorkflowError as e:
+        return back(request, url, err=str(e))
+    if not ids:
+        return back(request, url, err="Tick the drafts to approve first.")
+    msg = f"Approved {len(r['approved'])} repl{'y' if len(r['approved']) == 1 else 'ies'}"
+    if r["skipped"]:
+        msg += f"; skipped {len(r['skipped'])} (only complete, low-risk drafts go in bulk: open those one by one)"
+    return back(request, url, msg + ". They send on the next tick (simulated unless live publishing is on).")
+
+
 @app.post("/community/{comment_id:path}/decide")
 def community_decide(request: Request, comment_id: str, action: str = Form(...), text: str = Form(None),
-                     note: str = Form(""), actor: str = Form("")):
+                     note: str = Form(""), actor: str = Form(""), next: str = Form("/community")):
     from .. import community as cm
+    url = _community_next(next)
     try:
         cm.decide(db(), comment_id, action, who(request, actor), text, note)
     except (KeyError, ValueError, WorkflowError) as e:
-        return back(request, "/community", err=str(e))
-    return back(request, "/community", f"{action}: done" + (" — it sends on the next tick (simulated unless live publishing is on)" if action == "approve" else ""))
+        return back(request, url, err=str(e))
+    tail = {"approve": " — it sends on the next tick (simulated unless live publishing is on)",
+            "hide": " — it's hidden on the next tick (simulated unless live publishing is on)"}.get(action, "")
+    return back(request, url, f"{action}: done{tail}")
 
 
 @app.post("/growth/generate")
