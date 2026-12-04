@@ -90,6 +90,11 @@ def starting_ideas(asset: dict) -> list[dict]:
     return out[:6]
 
 
+def _learned(db: DB, account_id: str) -> str:
+    from .learning import writer_line
+    return writer_line(db, account_id)
+
+
 def _names(asset: dict) -> list[str]:
     from .people import confirmed_names
     return confirmed_names(asset)
@@ -164,6 +169,7 @@ def write(db: DB, vid: str, actor: str = "writers-room", llm=None, notes: str = 
                                                           "description is allowed, any other number is not." if market else ""),
                [{"role": "user", "content": f"Voice: {voice}\nPlatform: {v['platform']}\n"
                                             f"Clip description: {json.dumps(facts)}"
+                                            + (f"\n{learned}" if (learned := _learned(db, v["account_id"])) else "")
                                             + (f"\nThis account's recent hooks — don't reuse their wording or their shape "
                                                f"(e.g. another 'Clutch putt …'): {'; '.join(recent)}" if recent else "")
                                             + (f"\nA person confirmed who is in this clip: {', '.join(facts['confirmed_athletes'])}. "

@@ -84,10 +84,18 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
         try:  # the forward calendar ops modules publish (pln_agent/calendar_feed.py)
             from . import calendar_feed
             out["calendar_feed"] = calendar_feed.refresh(db)
-            from . import event_packs  # preview, day-of, highlights and recap briefs for each event
-            out["event_packs"] = event_packs.run(db, settings)
         except Exception as e:  # noqa: BLE001
             out["calendar_feed"] = {"error": str(e)[:200]}
+        try:  # preview, day-of, highlights and recap briefs for each event (pln_agent/event_packs.py)
+            from . import event_packs
+            out["event_packs"] = event_packs.run(db, settings)
+        except Exception as e:  # noqa: BLE001
+            out["event_packs"] = {"error": str(e)[:200]}
+        try:  # weekly: which angles win on each account, for the writers (pln_agent/learning.py)
+            from . import learning
+            out["learning"] = learning.refresh(db)
+        except Exception as e:  # noqa: BLE001
+            out["learning"] = {"error": str(e)[:200]}
         try:  # highlights from the pln-fast-aws episode pipeline (pln_agent/episode_inbox.py)
             from . import episode_inbox
             out["episode_inbox"] = episode_inbox.import_inbox(db, actor="worker")
