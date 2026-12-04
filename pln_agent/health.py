@@ -31,6 +31,9 @@ LOOP_PER_HOUR = 300       # the planner looking at this many clips in an hour an
 EDITOR_BEHIND_HOURS = 12  # drafts waiting for the editor longer than this
 
 
+TOKEN_WARN_DAYS = 14  # warn this long before a Meta login lapses
+
+
 def _iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -114,6 +117,21 @@ def checks(db: DB, settings, now: datetime | None = None) -> list[dict]:
         f"Editor paused until {until[11:16]} UTC (model allowance used up)" if paused else
         (f"{old} drafts waiting for the editor over {EDITOR_BEHIND_HOURS} h" if old else "Editor keeping up"),
         "Reels wait for the editor and critic before they reach Approvals." if (paused or old) else "", "/queue", old)
+
+    try:  # Meta logins last ~60 days; publishing and analytics stop silently when one lapses
+        from .oauth import meta_user_token_status
+        st = meta_user_token_status()
+        days = st.get("days_left")
+        if st.get("connected") and days is not None:
+            soon = days < TOKEN_WARN_DAYS
+            add("meta_token", not soon, "bad" if days <= 3 else "warn",
+                (f"Meta login expired" if days <= 0 else f"Meta login expires in {days:.0f} day{'s' if round(days) != 1 else ''}")
+                if soon else f"Meta login good for {days:.0f} days",
+                "Reconnect Meta on Accounts before it lapses, or Instagram and Facebook posting and results stop."
+                if soon else "", "/accounts", days)
+    except Exception as e:  # noqa: BLE001 — no vault in this runtime (tests, local): nothing to check
+        if "vault" not in str(e).lower() and "secret" not in str(e).lower():
+            add("meta_token", False, "warn", "Couldn't read the Meta login", str(e)[:200], "/accounts", None)
     return out
 
 
@@ -145,7 +163,7 @@ def latest(db: DB) -> dict | None:
 
 
 METRICS = {"new_drafts": "NewDrafts24h", "runsheet_tomorrow": "RunSheetTomorrow", "waiting_approval": "WaitingApproval",
-           "published": "Published48h", "failed_posts": "FailedPosts24h"}
+           "published": "Published48h", "failed_posts": "FailedPosts24h", "meta_token": "MetaTokenDaysLeft"}
 
 
 def _send_metrics(res: dict) -> str:

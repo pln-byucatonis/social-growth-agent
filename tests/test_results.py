@@ -47,3 +47,18 @@ class ResultsTests(unittest.TestCase):
         page = self.c.get("/runsheet?all=1").text
         self.assertIn("Posted lately", page)
         self.assertIn("6,000", page)
+
+
+class TokenHealthTests(unittest.TestCase):
+    def test_meta_login_expiring_is_a_health_problem(self):
+        from unittest import mock
+        from pln_agent import health
+        db, s = make()
+        with mock.patch("pln_agent.oauth.meta_user_token_status", return_value={"connected": True, "days_left": 9.2}):
+            c = {x["key"]: x for x in health.checks(db, s)}["meta_token"]
+        self.assertFalse(c["ok"])
+        self.assertEqual((c["level"], c["title"]), ("warn", "Meta login expires in 9 days"))
+        with mock.patch("pln_agent.oauth.meta_user_token_status", return_value={"connected": True, "days_left": 40}):
+            self.assertTrue({x["key"]: x for x in health.checks(db, s)}["meta_token"]["ok"])
+        with mock.patch("pln_agent.oauth.meta_user_token_status", side_effect=LookupError("no secret store")):
+            self.assertNotIn("meta_token", {x["key"] for x in health.checks(db, s)})
