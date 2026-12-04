@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pln:growth-desk:contract:ops_db:1",
+  "title": "Ops portal database (plnops) as the Growth Desk uses it",
+  "version": 1,
+  "description": "The ops portal tables and columns the agent reads (PLN_OPS_DATABASE_URL, role growth_agent) and the only columns it writes. The portal must not drop or rename these, or change their meaning, without a new version of this file; the agent's tests fail if its SQL names anything not listed here. Column types are the portal's (infra/social/schema.sql, infra/clips/schema.sql, infra/photos/schema.sql). As a JSON Schema this file validates the one JSON value the agent writes: the `growth` key merged into social_post.media.",
+  "database": "plnops",
+  "role": "growth_agent",
+  "grants": [
+    "GRANT SELECT ON social_account, social_post, social_post_metric_daily, social_account_metric_daily TO growth_agent",
+    "GRANT SELECT ON clips, clip_sources, clip_tags, clip_talent, people TO growth_agent",
+    "GRANT UPDATE (origin, media) ON social_post TO growth_agent"
+  ],
+  "reads": {
+    "social_account": {
+      "defined_in": "infra/social/schema.sql",
+      "readers": ["pln_agent/ops_sources.py import_ops_accounts"],
+      "columns": {"id": "integer", "brand": "text", "platform": "text", "platform_account_id": "text", "handle": "text",
+                  "display_name": "text", "status": "text"}
+    },
+    "social_account_metric_daily": {
+      "defined_in": "infra/social/schema.sql",
+      "readers": ["pln_agent/audience.py import_ops_social"],
+      "columns": {"account_id": "integer", "metric_date": "date", "followers": "bigint", "reach": "bigint",
+                  "profile_views": "bigint", "impressions": "bigint", "engagements": "bigint", "platform_extra": "jsonb",
+                  "source": "text"}
+    },
+    "social_post": {
+      "defined_in": "infra/social/schema.sql",
+      "readers": ["pln_agent/audience.py import_ops_social", "pln_agent/ops_link.py link"],
+      "columns": {"id": "integer", "account_id": "integer", "platform_post_id": "text", "published_at": "timestamptz",
+                  "text": "text", "permalink": "text", "post_type": "text", "media": "jsonb", "origin": "text"}
+    },
+    "social_post_metric_daily": {
+      "defined_in": "infra/social/schema.sql",
+      "readers": ["pln_agent/audience.py import_ops_social"],
+      "columns": {"post_id": "integer", "metric_date": "date", "impressions": "bigint", "engagements": "bigint",
+                  "reactions": "bigint", "comments": "bigint", "shares": "bigint", "link_clicks": "bigint", "views": "bigint",
+                  "platform_extra": "jsonb", "collected_at": "timestamptz"}
+    },
+    "clip_sources": {
+      "defined_in": "infra/clips/schema.sql",
+      "readers": ["pln_agent/ops_sources.py import_ops_clips", "pln_agent/curation.py fill"],
+      "columns": {"id": "text", "title": "text", "aired_date": "date", "duration_sec": "numeric"}
+    },
+    "clips": {
+      "defined_in": "infra/clips/schema.sql",
+      "readers": ["pln_agent/ops_sources.py", "pln_agent/scout.py", "pln_agent/moment_finder.py", "pln_agent/curation.py"],
+      "columns": {"id": "text", "source_id": "text", "property": "text", "start_sec": "numeric", "end_sec": "numeric",
+                  "peak_offset_sec": "numeric", "moment_offset_sec": "numeric", "highlight_score": "integer",
+                  "energy_score": "real", "caption": "text", "transcript": "text", "thumb_key": "text",
+                  "source_bucket": "text", "source_key": "text", "status": "text", "superseded_by": "text"},
+      "values": {"status": "'tagged' = ready to use", "id": "pipeline highlights are 'ep-<episode>-h<rank>' (skipped: they arrive through the episode inbox)"}
+    },
+    "clip_tags": {
+      "defined_in": "infra/clips/schema.sql",
+      "readers": ["pln_agent/ops_sources.py import_ops_clips", "pln_agent/scout.py scan"],
+      "columns": {"clip_id": "text", "tag": "text"}
+    },
+    "clip_talent": {
+      "defined_in": "infra/clips/schema.sql",
+      "readers": ["pln_agent/ops_sources.py import_ops_clips", "pln_agent/scout.py scan"],
+      "columns": {"clip_id": "text", "name_raw": "text", "person_id": "bigint", "source": "text"},
+      "values": {"source": "'manual' = an operator confirmed the name (verified); anything else is a machine detection"}
+    },
+    "people": {
+      "defined_in": "infra/photos/schema.sql",
+      "readers": ["pln_agent/ops_sources.py _ops_people_index", "pln_agent/ops_sources.py import_ops_clips"],
+      "columns": {"id": "bigint", "name": "text", "aliases": "jsonb", "hidden": "boolean"}
+    }
+  },
+  "writes": {
+    "social_post": {
+      "writer": "pln_agent/ops_link.py link",
+      "match": "platform_post_id (the agent's published post id); only rows whose origin is not already growth-desk",
+      "columns": {
+        "origin": {"type": "text", "value": "growth-desk"},
+        "media": {"type": "jsonb", "merge": "media = COALESCE(media, '{}') || {\"growth\": <growth>}: only the growth key is written; the ingest's keys are kept"}
+      }
+    }
+  },
+  "type": "object",
+  "required": ["growth"],
+  "properties": {
+    "growth": {
+      "type": "object",
+      "required": ["job_id", "variant_id", "account_id", "brief_id", "autopilot"],
+      "additionalProperties": false,
+      "properties": {
+        "job_id": {"type": "string", "minLength": 1, "description": "Growth Desk publish_jobs.job_id"},
+        "variant_id": {"type": "string", "minLength": 1, "description": "Growth Desk variants.variant_id (the post)"},
+        "account_id": {"type": "string", "minLength": 1, "description": "Growth Desk accounts.account_id, e.g. carjitsu.instagram.carjitsu"},
+        "brief_id": {"type": ["string", "null"], "description": "The brief that asked for it, or null"},
+        "autopilot": {"type": "boolean", "description": "true when the autopilot policy approved it, not a person"}
+      }
+    }
+  }
+}

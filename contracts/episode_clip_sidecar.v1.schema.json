@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pln:growth-desk:contract:episode_clip_sidecar:1",
+  "title": "Episode pipeline highlight sidecar (pln-episode-clip/1)",
+  "version": 1,
+  "description": "One JSON per top highlight of an episode master, written by the pln-fast-aws episode pipeline to the agent's episode inbox. The version lives in `schema` (pln-episode-clip/1). PLN owns the masters and all rights; people are athletes with signed likeness releases.",
+  "x-location": "s3://<PLN_RENDER_BUCKET>/social-agent/episodes/inbox/<episode_key>/<clip>.json (config/episode_inbox.json inbox_prefix)",
+  "x-writer": "pln-fast-aws episode pipeline",
+  "x-reader": "social-growth-agent: pln_agent/episode_inbox.py (import_inbox), pln_agent/clipper.py (register_from_episode)",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "media"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pln-episode-clip/1"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ep-<episode_key>-h<rank>; the asset id is derived from it (ops_sources.clip_asset_id)"
+    },
+    "episode_key": {
+      "type": "string"
+    },
+    "episode_title": {
+      "type": "string"
+    },
+    "property": {
+      "type": "string",
+      "description": "Show name or slug"
+    },
+    "aired": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$"
+    },
+    "rank": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "score": {
+      "type": "number"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "hook": {
+      "type": "string"
+    },
+    "why": {
+      "type": "string"
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Names; \"unclear\" is ignored"
+    },
+    "duration_s": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "captioned": {
+      "type": "boolean"
+    },
+    "media": {
+      "type": "object",
+      "required": [
+        "vertical"
+      ],
+      "properties": {
+        "vertical": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Bucket key of the captioned 9:16"
+        },
+        "wide": {
+          "type": "string"
+        },
+        "srt_en": {
+          "type": "string"
+        },
+        "srt_es": {
+          "type": "string"
+        },
+        "master": {
+          "type": "string",
+          "description": "Full master: a bucket key or s3:// URL"
+        },
+        "master_srt": {
+          "type": "string",
+          "description": "An .srt for the whole master"
+        }
+      }
+    },
+    "social": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string"
+          },
+          "hook_first_2s": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "notes_for_editor": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "master": {
+      "type": "string"
+    },
+    "master_path": {
+      "type": "string"
+    },
+    "run_id": {
+      "type": "string"
+    }
+  }
+}

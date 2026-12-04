@@ -11,6 +11,7 @@ COPY pln_agent ./pln_agent
 COPY config ./config
 COPY assets ./assets
 COPY migrations ./migrations
+COPY contracts ./contracts
 RUN useradd -m pln && mkdir -p /app/data && chown -R pln /app
 USER pln
 # Safe defaults; App Runner sets PORT. The ops proxy supplies PLN_AGENT_API_KEY-authenticated requests.

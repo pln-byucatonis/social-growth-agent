@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "source": "dam",
+  "source_id": "c0ffee00-1111-2222-3333-444455556666",
+  "brand": "pln",
+  "title": "Crowd shot at the arena",
+  "description": "",
+  "event_name": "",
+  "event_date": "",
+  "people": [],
+  "rights": {
+    "pln_owned": false,
+    "license": "",
+    "owner": "",
+    "territory": [],
+    "music_cleared": false
+  },
+  "sent_by": "producer@proleaguenetwork.com",
+  "sent_at": "2026-12-04T19:05:00.000Z"
+}

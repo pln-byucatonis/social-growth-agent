@@ -240,6 +240,24 @@ def cmd_schema(args):
     print(render_ddl(args.dialect))
 
 
+def cmd_migrate(args):
+    from . import migrate as M
+    if args.make:
+        path = M.make(args.make)
+        print(f"wrote {path.relative_to(ROOT)}: review it, then commit" if path else "nothing to add: the migrations match db.TABLES")
+        return
+    db = DB(args.db or load_settings().database_url, init=False)
+    if args.status:
+        st = M.status(db)
+        _p(st)
+        sys.exit(1 if any(a.get("state") != "ok" for a in st.get("applied", [])) else 0)
+    try:
+        _p(M.migrate(db, dry_run=args.dry_run, actor=args.actor))
+    except M.MigrationError as e:
+        print(f"migration failed: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
 def cmd_demo(args):
     from .demo import run_demo
     run_demo(Path(args.out) if args.out else ROOT / "data" / "demo_output")
@@ -367,6 +385,11 @@ def main(argv=None):
     sch = sp.add_parser("schema")
     sch.add_argument("--dialect", choices=["sqlite", "postgres"], default="postgres")
     sch.set_defaults(fn=cmd_schema)
+    mi = sp.add_parser("migrate", help="apply pending Postgres migrations (migrations/postgres/NNN_*.sql)")
+    mi.add_argument("--dry-run", action="store_true", help="list what would run; change nothing")
+    mi.add_argument("--status", action="store_true", help="applied / pending migrations and schema drift")
+    mi.add_argument("--make", metavar="NAME", help="write the next migration from db.TABLES (no database needed)")
+    mi.set_defaults(fn=cmd_migrate)
     d = sp.add_parser("demo")
     d.add_argument("--out")
     d.set_defaults(fn=cmd_demo)

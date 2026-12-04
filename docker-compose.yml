@@ -6,7 +6,8 @@ services:
       POSTGRES_USER: pln
       POSTGRES_PASSWORD: pln_local_only
       POSTGRES_DB: pln
-    volumes: ["pgdata:/var/lib/postgresql/data", "./migrations/postgres:/docker-entrypoint-initdb.d:ro"]
+    # the app applies migrations/postgres/ itself on start (pln_agent/migrate.py); don't mount them as init scripts
+    volumes: ["pgdata:/var/lib/postgresql/data"]
   web:
     build: .
     env_file: [.env]

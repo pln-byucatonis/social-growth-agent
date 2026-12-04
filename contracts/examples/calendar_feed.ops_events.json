@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "source": "ops-events",
+  "events": [
+    {
+      "date": "2026-12-12",
+      "brand": "carjitsu",
+      "event_name": "CarJitsu Live: Miami",
+      "type": "live",
+      "notes": "Doors 7pm",
+      "url": "https://example.com/carjitsu-miami",
+      "starts_at": "2026-12-13T00:00:00.000Z",
+      "talent": [
+        "Kenny Fernandez"
+      ],
+      "event_id": "evt_01"
+    },
+    {
+      "date": "2026-12-18",
+      "brand": "slapfight",
+      "event_name": "SlapFIGHT 13 premiere",
+      "type": "premiere",
+      "notes": "",
+      "url": "",
+      "starts_at": "2026-12-19T02:00:00.000Z",
+      "talent": [],
+      "event_id": "evt_02"
+    }
+  ]
+}
