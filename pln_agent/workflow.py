@@ -353,12 +353,14 @@ def run_publisher(db: DB, settings: Settings, now: datetime | None = None, trans
             _finish(db, job, v, "blocked", {"problems": problems}, "; ".join(problems))
             results.append({"job_id": job["job_id"], "state": "blocked", "reason": problems})
             continue
-        live_ok, reasons = publish_eligibility(acc, settings, kill_switch_on(db))
-        adapter = get_adapter(acc["platform"], transport=transport, settings=settings)
+        live_ok, reasons = publish_eligibility(acc, settings, kill_switch_on(db), db=db)
+        adapter = get_adapter(acc["platform"], transport=transport, settings=settings, db=db)
         if not live_ok:
             res = adapter.simulate(v, acc, job["idempotency_key"])
             db.update("publish_jobs", "job_id", job["job_id"], {"mode": "dry_run"})
-            _finish(db, job, v, "simulated", {**res.raw, "why_not_live": reasons}, "", res)
+            from .platforms import gate_reason
+            rehearsal = gate_reason(db, acc["platform"]) in reasons  # a platform rehearsal (maybe among other reasons)
+            _finish(db, job, v, "simulated", {**res.raw, "why_not_live": reasons, **({"rehearsal": True} if rehearsal else {})}, "", res)
             results.append({"job_id": job["job_id"], "state": "simulated", "why_not_live": reasons})
             continue
         # LIVE path — make sure pull-from-URL platforms have the approved render's public link
@@ -422,7 +424,7 @@ def recover_stuck_jobs(db: DB, settings: Settings, now: datetime, transport=None
     cutoff = (now - timedelta(minutes=stale_minutes)).astimezone(timezone.utc).replace(microsecond=0).isoformat()
     for j in db.all("publish_jobs", "state='publishing' AND locked_at<=?", [cutoff]):
         acc = db.get("accounts", "account_id", j["account_id"])
-        adapter = get_adapter(acc["platform"], transport=transport, settings=settings)
+        adapter = get_adapter(acc["platform"], transport=transport, settings=settings, db=db)
         found = adapter.find_existing(acc, j["idempotency_key"])
         v = db.get("variants", "variant_id", j["variant_id"])
         if found:

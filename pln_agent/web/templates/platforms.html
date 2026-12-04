@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block title %}Platforms{% endblock %}{% block body %}
+<style>.pf-post{display:flex;gap:12px;align-items:flex-start}.pf-media{width:90px;aspect-ratio:9/16;object-fit:cover;background:#000;border-radius:8px;flex:none}.pf-cap{white-space:pre-wrap;font-size:13px}</style>
+<div class="ph"><div class="t"><div class="eyebrow">Admin</div><h1>Platforms</h1>
+<p>TikTok, YouTube, X and LinkedIn each wait on something outside the desk. Until a platform is marked ready, its approved posts are held as rehearsals: nothing is sent, and you can see below what would have gone out. Instagram and Facebook aren't gated here. Marking TikTok or YouTube ready also lets posts go out public (their audit is done).</p></div></div>
+<div class="kpis">{% for r in rows %}<div class="kpi"><div class="v">{{ 'Ready' if r.ready else 'Rehearsal' }}</div><div class="l">{{ r.label }}</div></div>{% endfor %}</div>
+{% for r in rows %}<div class="card" id="{{ r.platform }}"><div class="ch"><h2>{{ r.label }} {% if r.ready %}<span class="chip ok">ready</span>{% else %}<span class="chip warn">rehearsal</span>{% endif %}</h2>
+{% if admin %}<form method="post" action="{{ base }}/platforms/ready" class="inline"><input type="hidden" name="platform" value="{{ r.platform }}"><input type="hidden" name="ready" value="{{ '0' if r.ready else '1' }}">{% if not user %}<input name="actor" placeholder="Your name" required style="width:110px">{% endif %}
+<button class="sm {{ 'danger' if r.ready else 'primary' }}"{% if r.env_override %} disabled title="{{ r.audit_env }}=true is set on the server"{% endif %}>{{ 'Mark not ready' if r.ready else 'Mark ready' }}</button></form>{% endif %}</div>
+<p><b>Waiting on:</b> {{ r.waiting_on }}{% if r.env_override %} <span class="faint small">({{ r.audit_env }}=true on the server: treated as ready)</span>{% endif %}</p>
+<p class="small">{{ r.accounts }} account{{ '' if r.accounts == 1 else 's' }} · {{ r.connected }} connected · {{ r.authorized }} authorized to publish</p>
+{% if r.rehearsals %}<div class="tw"><table class="stack"><thead><tr><th>Would have posted</th><th>When</th></tr></thead><tbody>
+{% for x in r.rehearsals %}<tr><td><div class="pf-post">{% if x.render_url %}<video src="{{ x.render_url }}" controls playsinline preload="none" class="pf-media"></video>{% endif %}
+<div style="min-width:0"><a href="{{ base }}/variant/{{ x.variant_id }}"><b class="clip2">{{ x.hook or x.variant_id }}</b></a><span class="sub">{{ x.account_id|acct }}</span>
+<div class="pf-cap">{{ x.caption }}{% if x.hashtags %} {{ x.hashtags|join(' ') }}{% endif %}</div>{% if x.why_not_live %}<span class="sub">Held: {{ x.why_not_live|join('; ') }}</span>{% endif %}</div></div></td>
+<td class="nowrap small">{{ x.updated_at|ago }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="empty">No rehearsals yet.</div>{% endif %}</div>{% endfor %}
+{% endblock %}

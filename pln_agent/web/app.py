@@ -314,7 +314,7 @@ def tiktok_settings_page(request: Request, vid: str):
     except tiktok_post.TikTokPostError as e:
         problem = str(e)
     return page(request, "tiktok.html", v=v, acc=acc, info=info, problem=problem, labels=tiktok_post.PRIVACY_LABELS,
-                audited=tiktok_post.audited(), current=tiktok_post.chosen(v), duration=tiktok_post.duration(v),
+                audited=tiktok_post.audited(db()), current=tiktok_post.chosen(v), duration=tiktok_post.duration(v),
                 render_url=_render_url(request, v) if v.get("render_status") == "rendered" else "",
                 music_url=tiktok_post.MUSIC_URL, branded_url=tiktok_post.BRANDED_URL)
 
@@ -1321,6 +1321,31 @@ def tiktok_export_save(request: Request, account_id: str = Form(...), filename: 
 def _admin(request: Request) -> None:
     if settings.agent_api_key and not request.state.admin:
         raise HTTPException(403, "ops admin required")
+
+
+@app.get("/platforms", response_class=HTMLResponse)
+def platforms_page(request: Request):
+    """TikTok, YouTube, X, LinkedIn: is each ready to post for real, what it waits on, and the rehearsals held meanwhile."""
+    from .. import platforms
+    d = db()
+    rows = platforms.overview(d)
+    for r in rows:
+        for x in r["rehearsals"]:
+            x["render_url"] = _render_url(request, x) if x.get("render_status") == "rendered" else ""
+    return page(request, "platforms.html", rows=rows, admin=bool(request.state.admin or not settings.agent_api_key))
+
+
+@app.post("/platforms/ready")
+def platforms_ready(request: Request, platform: str = Form(...), ready: str = Form(""), actor: str = Form("")):
+    from .. import platforms
+    _admin(request)
+    try:
+        platforms.set_ready(db(), platform, ready == "1", who(request, actor))
+    except (ValueError, WorkflowError) as e:
+        return back(request, "/platforms", err=str(e))
+    label = platforms.GATED[platform]["label"]
+    return back(request, "/platforms", f"{label} is ready: its posts go out for real once the account is authorized." if ready == "1"
+                else f"{label} is not ready: its posts are held as rehearsals.")
 
 
 @app.post("/oauth/app/{provider}")

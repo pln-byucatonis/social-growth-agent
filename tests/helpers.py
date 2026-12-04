@@ -58,3 +58,7 @@ def go_live(db, account_id, token_env="TEST_FAKE_TOKEN"):
     acc_mod.set_verification(db, account_id, "ownership_confirmed", "test")
     acc_mod.connect_credentials(db, account_id, f"env:{token_env}", "123456", "test")
     acc_mod.authorize_publishing(db, account_id, "test")
+    platform = (db.get("accounts", "account_id", account_id) or {}).get("platform") or ""
+    from pln_agent import platforms
+    if platforms.is_gated(platform):  # the platform's audit / API access is done too (Platforms page switch)
+        platforms.set_ready(db, platform, True, "test")
