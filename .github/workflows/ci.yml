@@ -20,6 +20,11 @@ permissions:
 env:
   PYTHONUNBUFFERED: "1"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # Some tests sign S3 links (presigning is offline but needs some credentials). Placeholders only: the test jobs
+  # never reach AWS. The deploy job gets real, short-lived credentials from the OIDC role instead.
+  AWS_ACCESS_KEY_ID: "testing"
+  AWS_SECRET_ACCESS_KEY: "testing"
+  AWS_DEFAULT_REGION: "us-east-1"
 
 jobs:
   test:
