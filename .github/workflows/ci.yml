@@ -1,0 +1,112 @@
+name: CI
+
+# Pull requests and branch pushes run here directly. Pushes to main run this same workflow as the
+# first stage of deploy.yml (workflow_call), so main is tested once and deploys only on green.
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  # In a workflow_call run github.workflow is the caller's name, so this never collides with deploy.yml's groups.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  test:
+    # Keep the matrix length equal to --shards below.
+    name: unit (shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"  # matches the Dockerfile (python:3.12-slim)
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install ffmpeg (render tests skip without it)
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+      - name: Check the shard split (every test exactly once)
+        if: matrix.shard == 0
+        run: python scripts/test_shards.py --shards 8 --check
+      - name: Run shard ${{ matrix.shard }}
+        run: python scripts/test_shards.py --shards 8 --index ${{ matrix.shard }} --run
+
+  postgres:
+    # Same suite against Postgres 16 (helpers.test_db_url gives every test its own schema).
+    # Informational until main is green on Postgres (Dec 2026: ~26 tests fail there, mostly literal '%'
+    # in SQL passed to psycopg). Then set the repository variable PG_BLOCKING=true to make it gate merges/deploys.
+    name: postgres (shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: ${{ vars.PG_BLOCKING != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pln
+          POSTGRES_PASSWORD: pln
+          POSTGRES_DB: pln_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pln -d pln_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PLN_TEST_DATABASE_URL: postgresql://pln:pln@localhost:5432/pln_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+      - name: Install Python dependencies (+ psycopg, as in the Dockerfile)
+        run: pip install -r requirements.txt "psycopg[binary]==3.3.6"
+      - name: Run shard ${{ matrix.shard }} on Postgres
+        run: python scripts/test_shards.py --shards 6 --index ${{ matrix.shard }} --run
+
+  ci-ok:
+    # Single status to mark as required in branch protection.
+    name: ci-ok
+    if: always()
+    needs: [test, postgres]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Required test jobs passed
+        env:
+          UNIT: ${{ needs.test.result }}
+          PG: ${{ needs.postgres.result }}
+          PG_BLOCKING: ${{ vars.PG_BLOCKING }}
+        run: |
+          echo "unit: $UNIT, postgres: $PG (blocking: ${PG_BLOCKING:-false})"
+          [ "$UNIT" = "success" ] || exit 1
+          if [ "$PG_BLOCKING" = "true" ] && [ "$PG" != "success" ]; then exit 1; fi
