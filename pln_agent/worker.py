@@ -91,6 +91,11 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
             out["event_packs"] = event_packs.run(db, settings)
         except Exception as e:  # noqa: BLE001
             out["event_packs"] = {"error": str(e)[:200]}
+        try:  # daily: refresh every connected account's token, so quiet accounts don't lapse (pln_agent/oauth.py)
+            from .oauth import keep_warm
+            out["tokens"] = keep_warm(db)
+        except Exception as e:  # noqa: BLE001
+            out["tokens"] = {"error": str(e)[:200]}
         try:  # athletes' handles from the ops portal, for tagging confirmed athletes (pln_agent/talent_handles.py)
             from . import talent_handles
             out["talent_handles"] = talent_handles.refresh(db)

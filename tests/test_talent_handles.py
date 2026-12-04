@@ -33,3 +33,21 @@ class HandleTests(unittest.TestCase):
         self.assertGreater(d[0]["score"], 0, d[0])       # the handle's digits don't count as a number
         self.assertEqual(d[1]["score"], 0.0)
         self.assertIn("unknown handle", d[1]["note"])
+
+
+class KeepWarmTests(unittest.TestCase):
+    def test_touches_connected_tokens_daily(self):
+        from pln_agent.oauth import keep_warm
+        db, _ = make()
+        a = db.all("accounts", limit=2)
+        db.update("accounts", "account_id", a[0]["account_id"], {"verification_status": "oauth_connected", "credential_ref": "vault:t/a"})
+        db.update("accounts", "account_id", a[1]["account_id"], {"verification_status": "oauth_connected", "credential_ref": "vault:t/b"})
+
+        def fetch(ref):
+            if ref == "t/b":
+                raise LookupError("expired, reconnect")
+            return "tok"
+        r = keep_warm(db, fetch=fetch)
+        self.assertEqual(r["ok"], 1)
+        self.assertIn("reconnect", r["failed"][a[1]["account_id"]])
+        self.assertEqual(keep_warm(db, fetch=fetch), {"skipped": "not due"})
