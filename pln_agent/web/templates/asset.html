@@ -28,8 +28,7 @@
 <label class="small" style="display:block;margin-top:8px"><input type="checkbox" name="regenerate" checked> Regenerate posts after saving</label>
 <div class="fbar" style="margin-top:10px">{% if not user %}<input name="actor" placeholder="Your name" required class="grow">{% endif %}<button class="primary">Save rights record</button></div></form>
 {% if rights_row.updated_by %}<p class="faint small">Last set by {{ rights_row.updated_by }}, {{ rights_row.updated_at|ago }}</p>{% endif %}</div>
-<div class="card"><div class="ch"><h2>People in this clip</h2></div>{% if a.people %}<ul class="list">{% for p in a.people %}<li><div class="body">{{ p.name }}</div>{% if p.verified %}{{ chip('ok','ok','Verified') }}{% else %}{{ chip('x','warn','Unverified') }}{% endif %}</li>{% endfor %}</ul>
-<p class="faint small">Machine-detected names never go into copy until verified.</p>{% else %}<div class="empty">No one tagged.</div>{% endif %}</div>
+{% from "_people.html" import people_form with context %}<div class="card" id="people"><div class="ch"><h2>People in this clip</h2>{% if a.people_verified and a.people %}{{ chip('ok','ok','Names usable') }}{% endif %}</div>{{ people_form(a) }}</div>
 <div class="card"><details><summary>Audit ({{ audit|length }})</summary><ul class="list">{% for r in audit %}<li><div class="body"><b>{{ r.action|label }}</b> · {{ r.actor }} <span class="faint small">{{ r.at|ago }}</span><span class="sub clip2">{{ r.detail }}</span></div></li>{% endfor %}</ul></details></div>
 </div></div>
 {% endblock %}

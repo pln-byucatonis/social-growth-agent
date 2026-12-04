@@ -445,6 +445,21 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
   note TEXT
 );
 
+CREATE TABLE IF NOT EXISTS briefs (
+  brief_id TEXT PRIMARY KEY,
+  brand_id TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  due TEXT,
+  count INTEGER,
+  asset_ids JSONB,
+  variant_ids JSONB,
+  status TEXT,
+  note TEXT,
+  created_by TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS agent_directives (
   directive_id TEXT PRIMARY KEY,
   agent_key TEXT NOT NULL,

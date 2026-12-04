@@ -110,7 +110,9 @@ def review(db: DB, variant_id: str, video: str, duration: float) -> dict:
         if len(fr) < 4:
             raise RuntimeError("couldn't read frames from the render")
         sh = sheets(fr, cols=8, rows=3)
-    content = images(sh) + [{"type": "text", "text": _brief(db, v, duration)}]
+    from .voice import block as voice_rules
+    rules = voice_rules(db, v.get("brand_id") or "", "critic")
+    content = images(sh) + [{"type": "text", "text": _brief(db, v, duration) + (f"\n\n{rules}" if rules else "")}]
     raw = _llm(SYSTEM, [{"role": "user", "content": content}], 1200)
     try:
         out = judge(_json(raw))
