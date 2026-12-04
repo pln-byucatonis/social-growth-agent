@@ -1158,6 +1158,34 @@ def music_import(request: Request):
     return back(request, "/music", f"{len(r['added'])} new bed(s) to listen to.{why}")
 
 
+@app.post("/assets/inbox")
+def assets_inbox(request: Request, back_to: str = Form("/assets")):
+    """Import what ops modules sent to the Growth Desk now (the worker also does it every 6 h), and draft the clips
+    that arrive rights-clear. JSON for the portal's Send to Growth Desk; a redirect for the Assets page button."""
+    from .. import media_inbox
+    actor = request.state.user or "dashboard"
+    try:
+        r = media_inbox.import_inbox(db(), actor=actor)
+    except media_inbox.MediaInboxError as e:
+        if "json" in (request.headers.get("accept") or ""):
+            return JSONResponse({"error": str(e)}, status_code=500)
+        return back(request, "/assets", err=str(e))
+    drafted = []
+    for aid in r["added"]:
+        a = db().get("assets", "asset_id", aid)
+        if a and evaluate(a).ok:
+            try:
+                p = generate_pack(db(), aid, settings, actor=actor)
+                drafted.append({"asset_id": aid, "drafts": len(p["variants"])})
+            except Exception as e:  # noqa: BLE001 — it stays in Assets for a retry
+                drafted.append({"asset_id": aid, "error": str(e)[:160]})
+    if "json" in (request.headers.get("accept") or ""):
+        return JSONResponse({**r, "drafted": drafted})
+    n = sum(d.get("drafts", 0) for d in drafted)
+    return back(request, back_to if back_to.startswith("/assets") else "/assets",
+                f"Imported {len(r['added'])} clip(s); {n} draft(s) made" + (f"; skipped {len(r['skipped'])}" if r["skipped"] else "") + ".")
+
+
 @app.post("/assets/ai-import")
 def assets_ai_import(request: Request):
     from .. import ai_inbox

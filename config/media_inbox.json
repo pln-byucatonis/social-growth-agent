@@ -1,0 +1,6 @@
+{
+  "_note": "Media inbox (pln_agent/media_inbox.py): any ops portal module's 'Send to Growth Desk' (DAM, Clip Library renditions, Episodes, photos) copies a video and a sidecar here. Contract v1 is documented in pln_agent/media_inbox.py. Rights arrive cleared only when the sender confirmed PLN owns the footage (recorded with their name); otherwise the asset waits in Assets & rights.",
+  "inbox_prefix": "social-agent/media/inbox/",
+  "owner": "Pro League Network",
+  "territory": ["WORLDWIDE"]
+}
