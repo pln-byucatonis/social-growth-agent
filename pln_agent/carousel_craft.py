@@ -205,7 +205,8 @@ def plan(db: DB, v: dict, parent: dict, asset: dict, src: str, notes: str = "", 
     content = images(sh) + [{"type": "text", "text": prompt}]
     last = None
     for _ in range(2):
-        raw = (llm or _llm)(SYSTEM, [{"role": "user", "content": content}], 1600)
+        from .cost import tagged
+        raw = tagged(llm or _llm, None, "carousel_plan")(SYSTEM, [{"role": "user", "content": content}], 1600)
         try:
             return {**check(_json(raw), a, b, banned), "window": [a, b], "at": now_iso()}
         except (CraftError, ValueError, KeyError, TypeError) as e:
@@ -345,7 +346,8 @@ def review(db: DB, v: dict, slides: list[dict], p: dict, llm=None) -> dict:
                                             "data": base64.b64encode(buf.getvalue()).decode()}},
                {"type": "text", "text": prompt}]
     try:
-        return judge(_json((llm or _llm)(SYSTEM, [{"role": "user", "content": content}], 900)))
+        from .cost import tagged
+        return judge(_json(tagged(llm or _llm, None, "carousel_review")(SYSTEM, [{"role": "user", "content": content}], 900)))
     except (ValueError, KeyError, TypeError) as e:
         return judge({"verdict": "redo", "problems": [f"critic answer unusable: {e}"]})
 

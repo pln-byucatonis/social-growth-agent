@@ -2,8 +2,9 @@
 config/costs.json.
 
 Model calls are recorded where they're made (team.bedrock_call, llm.AnthropicProvider). Which post a call was for
-comes from a light context set by the caller (`context(...)` / `tagged(...)`): the writers' room, the editor and the
-critic set it; other calls are recorded untagged. Recording never breaks the call it measures."""
+comes from a light context set by the caller (`context(...)` / `tagged(...)`). Every LLM call site sets its purpose
+(the step, as named in config/models.json), which also picks its model (pln_agent/models.py); the writers' room, the
+editor and the critic also set the post. Recording never breaks the call it measures."""
 from __future__ import annotations
 
 import contextvars

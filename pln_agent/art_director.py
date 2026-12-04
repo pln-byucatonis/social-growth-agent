@@ -55,7 +55,8 @@ def look(frames: dict, llm=None) -> dict:
         return {}
     try:
         from . import team
-        call = llm or team._llm
+        from .cost import tagged
+        call = tagged(llm or team._llm, None, "art_director")  # model + cost: config/models.json
         content = []
         for t, img in sorted(frames.items()):
             buf = io.BytesIO()
@@ -232,7 +233,8 @@ def crop_cuts_graphics(src: str, segs: list[dict], llm=None) -> tuple[bool, str]
         import base64
         import io
         from . import team
-        call = llm or team._llm
+        from .cost import tagged
+        call = tagged(llm or team._llm, None, "art_director")  # model + cost: config/models.json
         content = []
         for t, img in frames[:4]:
             buf = io.BytesIO()
@@ -267,7 +269,8 @@ def hook_contradicts(a: dict, hook: str, t0: float, t1: float, llm=None) -> tupl
         import base64
         import io
         from . import team
-        call = llm or team._llm
+        from .cost import tagged
+        call = tagged(llm or team._llm, None, "art_director")  # model + cost: config/models.json
         content = []
         for t, img in sorted(frames.items())[:3]:
             buf = io.BytesIO()

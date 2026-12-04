@@ -256,7 +256,9 @@ CARDS:
 def refine_with_llm(cards: list[dict], llm) -> list[dict]:
     """Optional: sharper hooks and fit scores from Claude. Any failure keeps the rule-based cards."""
     try:
+        from .cost import tagged
         from .team import _json
+        llm = tagged(llm, None, "trend_scout")  # model + cost: config/models.json
         brief = [{"card_id": c["card_id"], "title": c["title"], "examples": [s["text"] for s in c["signals"][:4]],
                   "fits": c["fits"]} for c in cards]
         raw = llm("You write short-form sports social copy. JSON only.", [{"role": "user", "content": TREND_PROMPT + json.dumps(brief)}], 2500)

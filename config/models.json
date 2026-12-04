@@ -1,0 +1,22 @@
+{
+  "_note": "Which model each LLM step uses (pln_agent/models.py). A step's purpose is also what cost tracking records in llm_usage.purpose. Precedence: env PLN_MODEL_<PURPOSE> (e.g. PLN_MODEL_CRITIC) > the tier's env (PLN_TEAM_MODEL for tier 'team', PLN_EDITOR_MODEL for tier 'editor') > 'model' here > 'default'. Defaults are what each step used before this file existed; see docs/MODELS.md before changing one.",
+  "default": "us.anthropic.claude-sonnet-4-6",
+  "purposes": {
+    "team_chat":        {"tier": "team",   "model": "us.anthropic.claude-sonnet-4-6", "what": "Team page: chat with one agent"},
+    "team_challenge":   {"tier": "team",   "model": "us.anthropic.claude-sonnet-4-6", "what": "Team page: challenge perspectives, liaison answers, CGO synthesis"},
+    "writers_room":     {"tier": "team",   "model": "us.anthropic.claude-sonnet-4-6", "what": "Writers' room: hook/caption rewrites and scoring"},
+    "overlay_copy":     {"tier": "team",   "model": "us.anthropic.claude-sonnet-4-6", "what": "On-screen hook text for a post"},
+    "art_director":     {"tier": "team",   "model": "us.anthropic.claude-sonnet-4-6", "what": "Frame look: subject/framing, graphics on cuts, hook-vs-picture contradiction"},
+    "trend_scout":      {"tier": "team",   "model": "us.anthropic.claude-sonnet-4-6", "what": "Trend cards: rewrite trend formats into PLN copy"},
+    "trend_brief":      {"tier": "team",   "model": "us.anthropic.claude-sonnet-4-6", "what": "Weekly trend brief: competitor breakouts to format ideas"},
+    "community_draft":  {"tier": "team",   "model": "us.anthropic.claude-sonnet-4-6", "what": "Community desk: draft a reply in brand voice"},
+    "community_risk":   {"tier": "team",   "model": "us.anthropic.claude-sonnet-4-6", "what": "Community desk: risk check of a drafted reply"},
+    "editor":           {"tier": "editor", "model": "us.anthropic.claude-opus-4-6-v1", "what": "Editor: judges the rendered Reel's frames"},
+    "critic":           {"tier": "editor", "model": "us.anthropic.claude-opus-4-6-v1", "what": "Critic: last look before Approvals"},
+    "moment_verify":    {"tier": "editor", "model": "us.anthropic.claude-opus-4-6-v1", "what": "Moment finder: is this payoff moment readable"},
+    "moment_survey":    {"tier": "editor", "model": "us.anthropic.claude-opus-4-6-v1", "what": "Moment finder / clipper: contact-sheet survey of candidate windows"},
+    "carousel_plan":    {"tier": "editor", "model": "us.anthropic.claude-opus-4-6-v1", "what": "Carousel craft: pick frames and write slides"},
+    "carousel_review":  {"tier": "editor", "model": "us.anthropic.claude-opus-4-6-v1", "what": "Carousel craft: judge the finished slides"},
+    "copy_refine":      {"tier": "anthropic_api", "model": "claude-opus-5-5", "what": "Draft copy refinement via the Anthropic API (llm.AnthropicProvider, only when the provider is 'anthropic')"}
+  }
+}

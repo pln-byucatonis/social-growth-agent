@@ -22,10 +22,11 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from . import team_params
+from . import models, team_params
+from .cost import tagged
 from .db import DB, now_iso
 
-MODEL = os.environ.get("PLN_TEAM_MODEL", "us.anthropic.claude-sonnet-4-6")
+MODEL = models.default_model()  # per-step models: config/models.json (pln_agent/models.py)
 REGION = os.environ.get("PLN_TEAM_REGION", os.environ.get("AWS_REGION", "us-east-1"))
 CONTEXT_CHARS = 9000
 
@@ -262,19 +263,22 @@ class TeamLLMError(Exception):
 
 
 def bedrock_call(system: str, messages: list[dict], max_tokens: int = 2500, model: str | None = None) -> str:
+    """One Bedrock call. With no explicit model, the model is the one config/models.json gives the current step's
+    purpose (set by the caller with cost.context / cost.tagged); the same purpose is recorded with its cost."""
     import boto3
     from botocore.exceptions import BotoCoreError, ClientError
+    model = model or models.model_for(models.current_purpose())
     body = {"anthropic_version": "bedrock-2023-05-31", "max_tokens": max_tokens, "system": system, "messages": messages}
     try:
         r = boto3.client("bedrock-runtime", region_name=REGION).invoke_model(
-            modelId=model or MODEL, body=json.dumps(body), contentType="application/json", accept="application/json")
+            modelId=model, body=json.dumps(body), contentType="application/json", accept="application/json")
     except (ClientError, BotoCoreError) as e:
         raise TeamLLMError(str(e)[:300]) from e
     data = json.loads(r["body"].read())
     try:  # cost per post (pln_agent/cost.py): tokens are billed whatever the answer
         from .cost import record_llm
         u = data.get("usage") or {}
-        record_llm(model or MODEL, u.get("input_tokens"), u.get("output_tokens"))
+        record_llm(model, u.get("input_tokens"), u.get("output_tokens"))
     except Exception:  # noqa: BLE001 — never break the call
         pass
     if data.get("stop_reason") == "refusal":
@@ -363,8 +367,8 @@ def _answer(db: DB, a: dict, agent: str, thread_id: str, actor: str) -> None:
     hist = [{"role": "user" if m["role"] == "manager" else "assistant", "content": m["content"]}
             for m in messages(db, t["thread_id"]) if m["agent_key"] == agent][-12:]
     try:
-        answer = _llm(_system(db, a), hist)
-        meta = {"model": MODEL}
+        answer = tagged(_llm, None, "team_chat")(_system(db, a), hist)
+        meta = {"model": models.model_for("team_chat")}
     except TeamLLMError as e:
         answer, meta = _fallback_answer(db, a, str(e)), {"fallback": True}
     _msg(db, t["thread_id"], "agent", agent, answer, meta)
@@ -399,7 +403,7 @@ def _json(text: str) -> dict:
 def _ask(system: str, prompt: str, max_tokens: int = 1800) -> dict:
     """One LLM call; no database access, so several can run in parallel."""
     try:
-        raw = _llm(system, [{"role": "user", "content": prompt}], max_tokens)
+        raw = tagged(_llm, None, "team_challenge")(system, [{"role": "user", "content": prompt}], max_tokens)
     except TeamLLMError as e:
         return {"error": str(e)}
     try:

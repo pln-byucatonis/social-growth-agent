@@ -295,7 +295,9 @@ def build(db: DB, now: datetime | None = None, llm=None, actor: str = "trend-sco
     make = breakouts(db, now)[:5]
     if llm and make:
         try:
+            from .cost import tagged
             from .team import _json
+            llm = tagged(llm, None, "trend_brief")  # model + cost: config/models.json
             prompt = ("For each breakout YouTube upload, one line (under 20 words) on the format to copy for the listed brands — "
                       "the structure, not the footage or the people. Our brands: " + "; ".join(BRANDS.values())
                       + ". JSON only: {\"lines\": [\"...\"]}\n"

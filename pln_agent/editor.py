@@ -26,13 +26,14 @@ import tempfile
 from pathlib import Path
 
 from .db import DB, now_iso
+from .models import current_purpose, model_for
 
 FPS = 2.0  # defaults; config/editor.json overrides
 PAD_BEFORE, PAD_AFTER = 4.0, 4.0  # look this far either side of the clip's own moments
 MAX_WINDOW = 50.0  # seconds of source looked at, at most (2 fps → 100 frames)
 MAX_ZOOM = 1.5  # a 9:16 crop of a 1080p frame is already enlarged ~1.8x; past this the replay turns to mush
 MIN_SHOT = 0.8
-EDITOR_MODEL = os.environ.get("PLN_EDITOR_MODEL", "us.anthropic.claude-opus-4-6-v1")  # the strongest model this account can use
+EDITOR_MODEL = model_for("editor")  # the strongest model this account can use; per-step: config/models.json
 REPLAY_STRENGTH = 7  # payoff strength (0-10) a replay needs, as well as the editor saying it is worth one
 
 SYSTEM = """You are the senior editor of a sports network's social team. You cut 9:16 Reels and TikToks from long
@@ -89,13 +90,15 @@ class Throttled(EditorError):
 
 
 def _llm(system: str, messages: list[dict], max_tokens: int) -> str:
-    """The editor and the critic judge pictures, so they use the strongest model (PLN_EDITOR_MODEL), falling back to
-    its global endpoint when the regional allowance is used up; tests swap team._llm."""
+    """The editor and the critic judge pictures, so they use the strongest model (config/models.json for the current
+    step's purpose, tier 'editor'; PLN_EDITOR_MODEL), falling back to its global endpoint when the regional allowance is
+    used up; tests swap team._llm."""
     from . import team
     if team._llm is not team.bedrock_call:
         return team._llm(system, messages, max_tokens)
     last = None
-    for model in (EDITOR_MODEL, EDITOR_MODEL.replace("us.", "global.", 1)):
+    first = model_for(current_purpose() or "editor")
+    for model in (first, first.replace("us.", "global.", 1)):
         try:
             return team.bedrock_call(system, messages, max_tokens, model=model)
         except team.TeamLLMError as e:
