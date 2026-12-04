@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block title %}Briefs{% endblock %}{% block body %}
+<div class="ph"><div class="t"><div class="eyebrow">Plan</div><h1>Briefs</h1>
+<p>Say what you want in plain words. The agent picks rights-clear clips (or uses the ones you tick), makes drafts for the accounts you work, and the writers' room writes every draft to your goal. They land on the run sheet for approval.</p></div></div>
+<div class="card"><div class="ch"><h2>New brief</h2></div>
+<form method="get" class="inline" style="margin-bottom:8px"><label class="small">Brand <select name="brand" onchange="this.form.submit()"><option value="">Pick a brand…</option>{% for b in brands %}<option value="{{ b.brand_id }}" {{ 'selected' if b.brand_id == brand }}>{{ b.name or b.brand_id }}</option>{% endfor %}</select></label></form>
+{% if brand %}<form method="post" action="{{ base }}/briefs"><input type="hidden" name="brand" value="{{ brand }}">
+<textarea name="goal" rows="3" required style="width:100%" placeholder="e.g. Hype Saturday's CarJitsu card: lead with the best submissions, push the YouTube stream, name the fighters"></textarea>
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px"><label class="small">Post by <input type="date" name="due"></label><label class="small">Clips <input type="number" name="count" value="3" min="1" max="{{ max_count }}" style="width:64px"></label>{% if not user %}<input name="actor" placeholder="Your name" required>{% endif %}<button class="primary">Make the drafts</button></div>
+{% if clips %}<details style="margin-top:10px"><summary class="small">Pick the clips yourself ({{ clips|length }} rights-clear) — otherwise the freshest unused ones are used</summary><ul class="list">{% for a in clips %}<li><label class="body"><input type="checkbox" name="clip" value="{{ a.asset_id }}"> <b>{{ a.title or a.asset_id }}</b><span class="sub">{{ a.event_name or '' }}{% if a.event_date %} · {{ a.event_date }}{% endif %}{% if a.duration_s %} · {{ a.duration_s|round|int }} s{% endif %}</span></label></li>{% endfor %}</ul></details>
+{% else %}<p class="small muted" style="margin-top:8px">No rights-clear clips with media for this brand yet. Record licences on <a href="{{ base }}/assets?brand={{ brand }}">Assets</a> first.</p>{% endif %}
+</form>{% endif %}</div>
+<div class="card flush"><div class="tw"><table class="stack"><thead><tr><th>Brief</th><th>Drafts</th><th>Status</th><th></th></tr></thead><tbody>
+{% for b in briefs %}{% set p = b.progress %}<tr><td><b>{{ b.goal }}</b><span class="sub">{{ b.brand_id|brand }} · {{ b.created_by }} · {{ b.created_at|ago }}{% if b.due %} · post by {{ b.due }}{% endif %}</span>{% if b.note %}<span class="sub" style="color:#fcd34d">{{ b.note }}</span>{% endif %}</td>
+<td class="small">{{ p.drafts }} drafts{% if p.writing %} · {{ p.writing }} being written{% endif %}<span class="sub">{{ p.review }} in review · {{ p.approved }} approved · {{ p.booked }} booked{% if p.dropped %} · {{ p.dropped }} dropped{% endif %}</span></td>
+<td>{{ chip(b.status) }}{% if b.late and p.booked < p.drafts %}<span class="sub" style="color:#fca5a5">past its date</span>{% endif %}</td>
+<td class="act"><a class="btn sm" href="{{ base }}/runsheet?all=1">Run sheet</a><form method="post" action="{{ base }}/briefs/{{ b.brief_id }}/close" class="inline"><button class="sm ghost">Close</button></form></td></tr>
+{% else %}<tr><td colspan="4"><div class="empty">No briefs yet.</div></td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

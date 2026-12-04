@@ -559,12 +559,24 @@ async def do_edit_fx(request: Request, vid: str):
 
 
 @app.post("/variant/{vid:path}/writers")
-def do_writers_run(request: Request, vid: str):
-    """Send this post (back) to the writers' room; the task runner writes it."""
-    db().update("variants", "variant_id", vid, {"writers_status": "pending"})
+def do_writers_run(request: Request, vid: str, notes: str = Form(""), actor: str = Form(""), back_to: str = Form(""),
+                   remember: str = Form("")):
+    """Send this post (back) to the writers' room, with a person's notes if given; the task runner writes it."""
+    from .. import writers_room
+    dest = back_to if back_to.startswith(("/runsheet", "/queue")) else f"/variant/{vid}"
+    try:
+        name = who(request, actor) if notes.strip() else (request.state.user or actor or "dashboard")
+        writers_room.request_rewrite(db(), vid, notes, name)
+        if remember == "on" and notes.strip():  # the note becomes a standing rule for the brand's copy
+            from .. import voice
+            v = db().get("variants", "variant_id", vid) or {}
+            voice.add(db(), v.get("brand_id") or "", notes, "words", name)
+    except (WorkflowError, ValueError) as e:
+        return back(request, dest, err=str(e))
     if os.environ.get("PLN_TASK_RUNNER_PROJECT"):
         _kick_team_tasks()
-    return back(request, f"/variant/{vid}", "Sent to the writers' room — five drafts in a minute or two.")
+    return back(request, dest, ("Rewriting with your notes" if notes.strip() else "Sent to the writers' room")
+                + " — five drafts in a minute or two; the best one replaces the copy.")
 
 
 @app.post("/variant/{vid:path}/make/{kind}")
@@ -658,6 +670,29 @@ def asset_rights(request: Request, aid: str, actor: str = Form(""), license: str
         return back(request, f"/asset/{aid}", err=str(e))
 
 
+@app.post("/asset/{aid}/people")
+async def asset_people(request: Request, aid: str):
+    """Confirm, correct, remove or add who is in a clip; optionally rewrite its drafts with the names."""
+    from .. import people
+    form = await request.form()
+    back_to = str(form.get("back_to") or "")
+    dest = back_to if back_to.startswith("/variant/") else f"/asset/{aid}"
+    try:
+        name = who(request, str(form.get("actor") or ""))
+        idx = lambda k: [int(x) for x in form.getlist(k) if str(x).isdigit()]  # noqa: E731
+        rename = {int(k[7:]): str(v) for k, v in form.items() if k.startswith("rename_") and k[7:].isdigit() and str(v).strip()}
+        r = people.update(db(), aid, name, confirm=idx("confirm"), remove=idx("remove"), rename=rename, add=str(form.get("add") or ""))
+    except WorkflowError as e:
+        return back(request, dest, err=str(e))
+    msg = (f"Confirmed: {', '.join(r['names'])}." if r["names"] else "Saved; not everyone on the clip is confirmed yet, so no names go into copy.")
+    if form.get("rewrite") == "on" and r["names"]:
+        n = people.rewrite_drafts(db(), aid, name)
+        msg += f" {n} draft(s) are being rewritten with the names." if n else ""
+        if n and os.environ.get("PLN_TASK_RUNNER_PROJECT"):
+            _kick_team_tasks()
+    return back(request, dest, msg)
+
+
 @app.post("/assets/rights-bulk")
 def assets_rights_bulk(request: Request, brand: str = Form(...), actor: str = Form(""), license: str = Form(...),
                        owner: str = Form(""), territory: str = Form(...), expires: str = Form(""),
@@ -743,6 +778,8 @@ def runsheet_page(request: Request, day: str = "", all: int = 0):
         v = db().get("variants", "variant_id", r["variant_id"]) or {}
         r["render_url"] = _render_url(request, v) if v.get("render_status") == "rendered" else ""
         r["caption"], r["hashtags"], r["post_type"] = v.get("caption") or "", v.get("hashtags") or [], v.get("post_type") or ""
+        r["state"], r["writers_status"] = v.get("state") or r.get("state"), v.get("writers_status") or ""
+        r["brief"] = ((v.get("treatment") or {}).get("brief") or {}).get("goal") or ""
         r["tiktok_settings"] = r.get("platform") == "tiktok" and not tiktok_chosen(v)  # a person picks these first
     from ..team_tasks import pins_for_day
     challenge_vids = {p["variant_id"] for p in pins_for_day(db(), d.isoformat(), settings.timezone)}
@@ -808,6 +845,72 @@ def runsheet_unschedule(request: Request, vid: str = Form(...), day: str = Form(
     except WorkflowError as e:
         return back(request, f"/runsheet?day={day}", err=str(e))
     return back(request, f"/runsheet?day={day}", "Unscheduled — it's back to approved.")
+
+
+@app.get("/briefs", response_class=HTMLResponse)
+def briefs_page(request: Request, brand: str = ""):
+    """Ask for posts in plain words; each brief becomes planned drafts, written to its goal."""
+    from .. import brief
+    from ..accounts import load_brands
+    clips = brief.candidates(db(), brand, limit=40) if brand else []
+    return page(request, "briefs.html", briefs=brief.listing(db()), brands=load_brands(), brand=brand, clips=clips,
+                max_count=brief.MAX_COUNT, bg=None if (request.query_params.get("msg") or request.query_params.get("err")) else bg_status("brief"))
+
+
+@app.post("/briefs")
+def briefs_create(request: Request, brand: str = Form(...), goal: str = Form(...), due: str = Form(""), count: int = Form(3),
+                  clip: list[str] = Form([]), actor: str = Form("")):
+    from .. import brief
+    try:
+        b = brief.create(db(), brand, goal, who(request, actor), due=due, count=count, asset_ids=clip)
+    except (ValueError, WorkflowError) as e:
+        return back(request, f"/briefs?brand={brand}", err=str(e))
+
+    def work(d):
+        r = brief.plan(d, settings, b["brief_id"], b["created_by"])
+        return f"Brief planned: {r['drafts']} drafts from {r['clips']} clips" + (f" ({r['note']})" if r["note"] else "") \
+            + ". The writers' room writes them to your goal next; they land on the run sheet."
+    run_later("brief", work, b["created_by"])
+    if os.environ.get("PLN_TASK_RUNNER_PROJECT"):
+        _kick_team_tasks()
+    return back(request, "/briefs", "Planning the brief… this page refreshes when the drafts are made.")
+
+
+@app.post("/briefs/{brief_id}/close")
+def briefs_close(request: Request, brief_id: str, actor: str = Form("")):
+    db().update("briefs", "brief_id", brief_id, {"status": "closed", "updated_at": now_iso()})
+    db().audit(request.state.user or actor or "dashboard", "brief_closed", "briefs", brief_id, {})
+    return back(request, "/briefs", "Brief closed. Its drafts stay where they are.")
+
+
+@app.get("/voice", response_class=HTMLResponse)
+def voice_page(request: Request, brand: str = ""):
+    """Brand voice: the base tone from config plus the team's own rules, which feed the writers, the editor and the critic."""
+    from .. import voice
+    from ..accounts import load_brands
+    brands = [{"brand_id": b["brand_id"], "name": b.get("name") or b["brand_id"], "tone": (b.get("voice") or {}).get("tone") or "",
+               "role": (b.get("voice") or {}).get("role") or "", "rules": voice.rules(db(), b["brand_id"])} for b in load_brands()]
+    return page(request, "voice.html", brands=brands, pick=brand, scopes=voice.SCOPES)
+
+
+@app.post("/voice/{brand_id}/add")
+def voice_add(request: Request, brand_id: str, text: str = Form(...), scope: str = Form("all"), actor: str = Form("")):
+    from .. import voice
+    try:
+        voice.add(db(), brand_id, text, scope, who(request, actor))
+    except (ValueError, WorkflowError) as e:
+        return back(request, f"/voice?brand={brand_id}", err=str(e))
+    return back(request, f"/voice?brand={brand_id}#{brand_id}", "Rule added — the next drafts and cuts follow it.")
+
+
+@app.post("/voice/{brand_id}/remove")
+def voice_remove(request: Request, brand_id: str, rule_id: str = Form(...), actor: str = Form("")):
+    from .. import voice
+    try:
+        voice.remove(db(), brand_id, rule_id, who(request, actor))
+    except WorkflowError as e:
+        return back(request, f"/voice?brand={brand_id}", err=str(e))
+    return back(request, f"/voice?brand={brand_id}#{brand_id}", "Rule removed.")
 
 
 @app.get("/dropped", response_class=HTMLResponse)

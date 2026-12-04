@@ -72,7 +72,13 @@ def facts_for(db: DB, v: dict) -> dict:
             "moment": (m or {}).get("caption"), "type": (m or {}).get("content_type"),
             "title": clip.get("source_title"), "machine_caption": clip.get("machine_caption"),
             "transcript": (clip.get("transcript") or "")[:700],
-            "moments": [{k: x.get(k) for k in ("kind", "description")} for x in (a.get("moments") or [])][:6]}
+            "moments": [{k: x.get(k) for k in ("kind", "description")} for x in (a.get("moments") or [])][:6],
+            **({"confirmed_athletes": names} if (names := _names(a)) else {})}
+
+
+def _names(asset: dict) -> list[str]:
+    from .people import confirmed_names
+    return confirmed_names(asset)
 
 
 def _predct_rules() -> str:
@@ -134,6 +140,10 @@ def write(db: DB, vid: str, actor: str = "writers-room", llm=None, notes: str = 
     asset = db.get("assets", "asset_id", v["asset_id"]) or {}
     market = bool((asset.get("flags") or {}).get("gambling"))  # PREDCT / PLN Picks
     voice = _predct_rules() if market else _voice(v["brand_id"], v["account_id"])
+    from .voice import block as voice_rules
+    rules = voice_rules(db, v["brand_id"], "words")
+    if rules:
+        voice += "\n" + rules
     from .overlay_copy import recent as recent_on_account
     recent = recent_on_account(db, v)["hooks"][:10]
     raw = call(WRITER.format(angles="; ".join(ANGLES)) + ("\nPREDCT overrides the digits rule above: a number from the clip "
@@ -142,12 +152,18 @@ def write(db: DB, vid: str, actor: str = "writers-room", llm=None, notes: str = 
                                             f"Clip description: {json.dumps(facts)}"
                                             + (f"\nThis account's recent hooks — don't reuse their wording or their shape "
                                                f"(e.g. another 'Clutch putt …'): {'; '.join(recent)}" if recent else "")
-                                            + (f"\nThe reviewer who watched the finished post said, fix this: {notes}" if notes else "")}], 1400)
+                                            + (f"\nA person confirmed who is in this clip: {', '.join(facts['confirmed_athletes'])}. "
+                                               "The caption MAY name them, spelled exactly like that; the hook still names nobody, "
+                                               "and any other name is still banned." if facts.get("confirmed_athletes") else "")
+                                            + (f"\nThe reviewer who watched the finished post said, fix this — every draft must follow it: {notes}" if notes else "")}], 1400)
     drafts = [{k: _clean(d.get(k, "")) for k in ("angle", "hook", "caption", "cta")} for d in (team._json(raw).get("drafts") or [])][:5]
     if not drafts:
         raise ValueError("the writers returned no drafts")
     crit = team._json(call("You score social copy. JSON only.",
-                           [{"role": "user", "content": CRITIC.format(facts=json.dumps(facts), drafts=json.dumps(drafts))}], 900))
+                           [{"role": "user", "content": CRITIC.format(facts=json.dumps(facts), drafts=json.dumps(drafts))
+                             + (f"\nException: the confirmed athletes ({', '.join(facts['confirmed_athletes'])}) may be named in a "
+                                "caption, spelled exactly; that does not disqualify. Naming them in the hook still does."
+                                if facts.get("confirmed_athletes") else "")}], 900))
     for s in crit.get("scores") or []:
         i = int(s.get("i", -1))
         if 0 <= i < len(drafts):
@@ -227,11 +243,39 @@ def switch(db: DB, vid: str, i: int, actor: str) -> dict:
     return {"pick": i, "hook": d["hook"]}
 
 
+def request_rewrite(db: DB, vid: str, notes: str, actor: str) -> None:
+    """Queue a rewrite. A person's notes ride along and go into the writers' prompt; every note is kept on the post."""
+    from .workflow import WorkflowError
+    v = db.get("variants", "variant_id", vid)
+    if not v or v["state"] not in ("in_review", "needs_fix"):
+        raise WorkflowError("Only drafts in review can be rewritten.")
+    if v.get("post_type"):
+        raise WorkflowError("Carousels and Stories aren't written by the room.")
+    t = dict(v.get("treatment") or {})
+    notes = (notes or "").strip()[:1000]
+    if notes:
+        t["writers_notes"] = {"text": notes, "by": actor, "at": now_iso()}
+        t["notes_log"] = (list(t.get("notes_log") or []) + [{"text": notes, "by": actor, "at": now_iso()}])[-20:]
+    else:
+        t.pop("writers_notes", None)
+    db.update("variants", "variant_id", vid, {"writers_status": "pending", "treatment": t, "updated_at": now_iso()})
+    db.audit(actor, "rewrite_requested", "variants", vid, {"notes": notes})
+
+
 def run_pending(db: DB, limit: int = 8, actor: str = "writers-room", llm=None) -> list[dict]:
     out = []
-    for v in db.all("variants", "writers_status='pending' AND state IN ('in_review','needs_fix') AND COALESCE(post_type,'')=''", order="score DESC", limit=limit):
+    # posts with a person's notes go first: someone is waiting on them
+    rows = db.all("variants", "writers_status='pending' AND state IN ('in_review','needs_fix') AND COALESCE(post_type,'')=''", order="score DESC", limit=200)
+    rows.sort(key=lambda v: not ((v.get("treatment") or {}).get("writers_notes")))
+    for v in rows[:limit]:
+        notes = ((v.get("treatment") or {}).get("writers_notes") or {}).get("text") or ""
         try:
-            r = write(db, v["variant_id"], actor, llm)
+            r = write(db, v["variant_id"], actor, llm, notes=notes)
+            if notes:  # used: the note stays in notes_log, it doesn't steer the next unrelated rewrite
+                cur = db.get("variants", "variant_id", v["variant_id"])
+                t = dict(cur.get("treatment") or {})
+                t.pop("writers_notes", None)
+                db.update("variants", "variant_id", v["variant_id"], {"treatment": t})
             out.append({"variant_id": v["variant_id"], "status": r["status"], "score": r["drafts"][r["pick"]]["score"]})
         except Exception as e:  # noqa: BLE001 — keep the template copy, try once only
             db.update("variants", "variant_id", v["variant_id"], {"writers_status": "failed", "updated_at": now_iso()})

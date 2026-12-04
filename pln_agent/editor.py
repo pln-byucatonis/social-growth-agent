@@ -177,6 +177,10 @@ def _brief(db: DB, v: dict, asset: dict, a: float, b: float, notes: str) -> str:
              f"Platform: {v.get('platform')} ({spec.get('min_s', 5)}-{spec.get('max_s', 60)} s allowed)",
              f"The clip library's rough moments in this window (may be wrong):\n" + ("\n".join(moments) or "- none"),
              f"You are looking at source {a:.1f}s to {b:.1f}s at {config().get('fps', FPS):g} frames a second."]
+    from .voice import block as voice_rules
+    rules = voice_rules(db, v.get("brand_id") or "", "cut")
+    if rules:
+        parts.append(rules)
     cur = (asset.get("probe") or {}).get("curated")
     if cur:
         parts.append(f"A person picked this moment by hand: in {cur['start']:.1f}s, payoff {cur['payoff_at']:.1f}s, out "

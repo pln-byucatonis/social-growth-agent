@@ -459,6 +459,20 @@ TABLES: dict[str, list[tuple[str, str, str]]] = {
         ("note", "text", ""),
     ],
     # Agent Team: manager directives, and conversations / team challenges with the agents.
+    "briefs": [  # a person's ask in plain words: brand, goal, clips, count, date -> planned drafts (brief.py)
+        ("brief_id", "text", "PRIMARY KEY"),
+        ("brand_id", "text", "NOT NULL"),
+        ("goal", "text", "NOT NULL"),
+        ("due", "text", ""),
+        ("count", "int", ""),
+        ("asset_ids", "json", ""),
+        ("variant_ids", "json", ""),
+        ("status", "text", ""),  # planning | planned | failed | closed
+        ("note", "text", ""),
+        ("created_by", "text", ""),
+        ("created_at", "ts", ""),
+        ("updated_at", "ts", ""),
+    ],
     "agent_directives": [
         ("directive_id", "text", "PRIMARY KEY"),
         ("agent_key", "text", "NOT NULL"),  # an agent key, or 'team' for everyone
