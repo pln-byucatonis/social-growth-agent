@@ -1,20 +1,49 @@
 # CodeBuild: build the agent image and push it to ECR (project: pln-social-agent-build).
+#
+# Tags pushed per build:
+#   :$IMAGE_TAG  the build's own tag. GitHub Actions passes the git sha (start-build
+#                --environment-variables-override name=IMAGE_TAG,value=<sha>); a manual build with no
+#                override gets manual-<UTC timestamp>.
+#   :previous    the image :latest pointed at before this build (moved only when the new image differs),
+#                so scripts/rollback.sh can go back one deploy without knowing a tag.
+#   :latest      what App Runner deploys.
+# Every phase aborts on failure, so a failed build never moves :previous or :latest.
 version: 0.2
 env:
   variables:
     DOCKER_BUILDKIT: "1"
 phases:
   pre_build:
+    on-failure: ABORT
     commands:
       - AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-      - REPO=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/pln-social-agent
-      - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
-      - TAG=$(date -u +%Y%m%d%H%M%S)
+      - REGISTRY=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
+      - REPO_NAME=pln-social-agent
+      - REPO=$REGISTRY/$REPO_NAME
+      - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $REGISTRY
+      - if [ -z "${IMAGE_TAG:-}" ]; then IMAGE_TAG=manual-$(date -u +%Y%m%d%H%M%S); fi
+      - echo "IMAGE_TAG=$IMAGE_TAG"
   build:
+    on-failure: ABORT
     commands:
-      - docker build -t $REPO:$TAG -t $REPO:latest .
+      - docker build -t $REPO:$IMAGE_TAG .
   post_build:
+    on-failure: ABORT
     commands:
-      - docker push $REPO:$TAG
+      - docker push $REPO:$IMAGE_TAG
+      - NEW_DIGEST=$(aws ecr describe-images --repository-name $REPO_NAME --image-ids imageTag=$IMAGE_TAG --query 'imageDetails[0].imageDigest' --output text)
+      - OLD_DIGEST=$(aws ecr describe-images --repository-name $REPO_NAME --image-ids imageTag=latest --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || echo none)
+      - echo "new=$NEW_DIGEST outgoing latest=$OLD_DIGEST"
+      # Keep the outgoing :latest reachable as :previous (skipped on a rebuild of the same image).
+      - |
+        if [ "$OLD_DIGEST" != "none" ] && [ "$OLD_DIGEST" != "None" ] && [ "$OLD_DIGEST" != "$NEW_DIGEST" ]; then
+          aws ecr batch-get-image --repository-name $REPO_NAME --image-ids imageDigest=$OLD_DIGEST \
+            --query 'images[0].[imageManifest,imageManifestMediaType]' --output json > /tmp/old.json
+          python3 -c "import json;m,t=json.load(open('/tmp/old.json'));open('/tmp/old-manifest.json','w').write(m);open('/tmp/old-type','w').write(t)"
+          aws ecr put-image --repository-name $REPO_NAME --image-tag previous \
+            --image-manifest file:///tmp/old-manifest.json --image-manifest-media-type "$(cat /tmp/old-type)" > /dev/null \
+            && echo "tagged previous -> $OLD_DIGEST" || echo "previous not moved (already $OLD_DIGEST?)"
+        fi
+      - docker tag $REPO:$IMAGE_TAG $REPO:latest
       - docker push $REPO:latest
-      - echo "pushed $REPO:$TAG"
+      - echo "pushed $REPO:$IMAGE_TAG and :latest ($NEW_DIGEST)"

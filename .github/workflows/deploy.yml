@@ -1,0 +1,120 @@
+name: Deploy
+
+# Merge to main -> CI (the full ci.yml, reused) -> CodeBuild image :<sha> + :latest -> App Runner
+# deployment -> smoke test. A failed App Runner deployment or smoke test rolls :latest back to the
+# image that was live before this run and redeploys it; the job still fails so someone looks.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:  # redeploy main (Actions -> Deploy -> Run workflow, branch main)
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  ROLE_ARN: arn:aws:iam::975050328168:role/pln-social-agent-gh-deploy
+  SRC_BUCKET: pln-social-agent-build-975050328168
+  SRC_KEY: src/agent-src.zip
+  CODEBUILD_PROJECT: pln-social-agent-build
+  ECR_REPO: pln-social-agent
+  SERVICE_ARN: arn:aws:apprunner:us-east-1:975050328168:service/pln-social-agent/0e6085f3b6064c968b0d0e9037b613d6
+  SERVICE_URL: https://mrcgdq8d2e.us-east-1.awsapprunner.com
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: build, deploy, smoke
+    needs: ci
+    if: github.ref == 'refs/heads/main'  # the role only trusts main
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # One deploy or rollback at a time (rollback.yml shares this group). Never cancel a running deploy;
+    # a newer queued run replaces an older queued one, so the newest main wins.
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: gh-deploy-${{ github.run_id }}
+
+      - name: Record the live image (rollback target)
+        id: live
+        run: |
+          digest=$(aws ecr describe-images --repository-name "$ECR_REPO" --image-ids imageTag=latest \
+            --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
+          case "$digest" in sha256:*) ;; *) digest=previous ;; esac
+          echo "rollback target: $digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Upload source (git archive)
+        run: |
+          git archive --format=zip -o agent-src.zip "$GITHUB_SHA"
+          ls -l agent-src.zip
+          aws s3 cp agent-src.zip "s3://$SRC_BUCKET/$SRC_KEY" --only-show-errors
+
+      - name: CodeBuild (image :${{ github.sha }})
+        run: |
+          build_id=$(aws codebuild start-build --project-name "$CODEBUILD_PROJECT" \
+            --environment-variables-override "name=IMAGE_TAG,value=$GITHUB_SHA,type=PLAINTEXT" \
+            --query 'build.id' --output text)
+          echo "build: $build_id"
+          deadline=$(( $(date +%s) + 2400 ))
+          while :; do
+            read -r status phase link < <(aws codebuild batch-get-builds --ids "$build_id" \
+              --query 'builds[0].[buildStatus,currentPhase,logs.deepLink]' --output text)
+            echo "$(date -u +%H:%M:%S) $status $phase"
+            [ "$status" != "IN_PROGRESS" ] && break
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::CodeBuild $build_id still running after 40 min"; exit 1
+            fi
+            sleep 20
+          done
+          echo "logs: $link"
+          if [ "$status" != "SUCCEEDED" ]; then
+            echo "::error::CodeBuild $build_id ended $status (:latest was not moved). Logs: $link"
+            exit 1
+          fi
+
+      - name: App Runner deployment
+        id: apprunner
+        run: scripts/apprunner_deploy.sh
+
+      - name: Smoke test
+        id: smoke
+        run: python scripts/smoke.py "$SERVICE_URL"
+
+      - name: Roll back to the pre-deploy image
+        if: failure() && (steps.apprunner.outcome == 'failure' || steps.smoke.outcome == 'failure')
+        env:
+          TARGET: ${{ steps.live.outputs.digest }}
+        run: |
+          echo "::error::deploy of $GITHUB_SHA failed; rolling back to $TARGET"
+          scripts/rollback.sh "$TARGET"
+
+      - name: Summary
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          {
+            echo "### Deploy ${GITHUB_SHA::12}: $RESULT"
+            echo "- image: \`$ECR_REPO:$GITHUB_SHA\`"
+            echo "- service: $SERVICE_URL"
+            echo "- rollback target was: \`${{ steps.live.outputs.digest }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
