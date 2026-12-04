@@ -73,7 +73,21 @@ def facts_for(db: DB, v: dict) -> dict:
             "title": clip.get("source_title"), "machine_caption": clip.get("machine_caption"),
             "transcript": (clip.get("transcript") or "")[:700],
             "moments": [{k: x.get(k) for k in ("kind", "description")} for x in (a.get("moments") or [])][:6],
+            **({"sent_with": a.get("description")[:1200]} if (a.get("probe") or {}).get("inbox") and a.get("description") else {}),
             **({"confirmed_athletes": names} if (names := _names(a)) else {})}
+
+
+def starting_ideas(asset: dict) -> list[dict]:
+    """Ideas the producer already wrote for this clip (episode pipeline or a portal send). Starting points, not facts."""
+    pr = asset.get("probe") or {}
+    raw = ((pr.get("episode") or {}).get("social_ideas") or []) + ((pr.get("inbox") or {}).get("ideas") or [])
+    out = []
+    for i in raw:
+        if isinstance(i, str):
+            i = {"hook": i}
+        if isinstance(i, dict) and (i.get("hook") or i.get("caption")):
+            out.append({k: str(i.get(k) or "")[:300] for k in ("platform", "hook", "caption") if i.get(k)})
+    return out[:6]
 
 
 def _names(asset: dict) -> list[str]:
@@ -155,6 +169,9 @@ def write(db: DB, vid: str, actor: str = "writers-room", llm=None, notes: str = 
                                             + (f"\nA person confirmed who is in this clip: {', '.join(facts['confirmed_athletes'])}. "
                                                "The caption MAY name them, spelled exactly like that; the hook still names nobody, "
                                                "and any other name is still banned." if facts.get("confirmed_athletes") else "")
+                                            + (f"\nThe producer's own ideas for this clip — starting points you may build on or beat, "
+                                               f"not facts: anything in them the clip description doesn't show is still banned: "
+                                               f"{json.dumps(ideas)}" if (ideas := starting_ideas(asset)) else "")
                                             + (f"\nThe reviewer who watched the finished post said, fix this — every draft must follow it: {notes}" if notes else "")}], 1400)
     drafts = [{k: _clean(d.get(k, "")) for k in ("angle", "hook", "caption", "cta")} for d in (team._json(raw).get("drafts") or [])][:5]
     if not drafts:

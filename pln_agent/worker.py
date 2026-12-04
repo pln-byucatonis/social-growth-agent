@@ -66,6 +66,16 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
             out["ai_inbox"] = ai_inbox.import_inbox(db, actor="worker")
         except Exception as e:  # noqa: BLE001: never let it stop the publisher loop
             out["ai_inbox"] = {"error": str(e)[:200]}
+        try:  # footage sent from any ops module's "Send to Growth Desk" (pln_agent/media_inbox.py)
+            from . import media_inbox
+            out["media_inbox"] = media_inbox.import_inbox(db, actor="worker")
+        except Exception as e:  # noqa: BLE001
+            out["media_inbox"] = {"error": str(e)[:200]}
+        try:  # the forward calendar ops modules publish (pln_agent/calendar_feed.py)
+            from . import calendar_feed
+            out["calendar_feed"] = calendar_feed.refresh(db)
+        except Exception as e:  # noqa: BLE001
+            out["calendar_feed"] = {"error": str(e)[:200]}
         try:  # highlights from the pln-fast-aws episode pipeline (pln_agent/episode_inbox.py)
             from . import episode_inbox
             out["episode_inbox"] = episode_inbox.import_inbox(db, actor="worker")
