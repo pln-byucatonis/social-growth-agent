@@ -679,6 +679,31 @@ CREATE TABLE IF NOT EXISTS llm_usage (
   asset_id TEXT
 );
 
+CREATE TABLE IF NOT EXISTS job_runs (
+  id BIGSERIAL PRIMARY KEY,
+  job TEXT NOT NULL,
+  started_at TEXT,
+  finished_at TEXT,
+  duration_ms INTEGER,
+  status TEXT,
+  error TEXT,
+  detail JSONB,
+  actor TEXT
+);
+
+CREATE TABLE IF NOT EXISTS job_state (
+  job TEXT PRIMARY KEY,
+  last_started_at TEXT,
+  last_finished_at TEXT,
+  last_status TEXT,
+  last_error TEXT,
+  last_duration_ms INTEGER,
+  consecutive_failures INTEGER DEFAULT 0,
+  lock_owner TEXT,
+  lock_until TEXT,
+  created_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS render_usage (
   id BIGSERIAL PRIMARY KEY,
   at TEXT,
@@ -728,4 +753,8 @@ CREATE INDEX IF NOT EXISTS ix_sched_slot ON schedules(slot_at);
 CREATE INDEX IF NOT EXISTS ix_llm_usage_at ON llm_usage(at);
 
 CREATE INDEX IF NOT EXISTS ix_render_usage_at ON render_usage(at);
+
+CREATE INDEX IF NOT EXISTS ix_job_runs_job ON job_runs(job, started_at);
+
+CREATE INDEX IF NOT EXISTS ix_job_runs_started ON job_runs(started_at);
 

@@ -79,7 +79,9 @@ Overview, Audit log; Intelligence: **Audience**, **Creative DB**, **Knowledge En
 
 ## Running it
 
-The six-hourly ops refresh (EventBridge → `/internal/tick?ops=1`) imports accounts and clips, then starts
+Everything the worker does is a named job in `pln_agent/jobs.py` (schedule, timeout, needs-ops-DB), run by the
+every-minute `/internal/tick` when due, each isolated, locked against overlapping ticks/instances and recorded in
+`job_runs` (14 days); see `/jobs`. The six-hourly ops jobs (formerly `/internal/tick?ops=1`) import accounts and clips, then start
 the intelligence refresh in a background thread: knowledge seed → social import → PLN evidence → scout scan
 (1,500 clips per pass) → cadence → weekly source review. Each step is isolated and logged.
 

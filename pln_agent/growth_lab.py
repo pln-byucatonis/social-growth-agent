@@ -562,6 +562,11 @@ def assign_due(db: DB, actor: str = "growth-lab", now: datetime | None = None) -
         pass
     db.insert("settings_kv", {"key": ASSIGN_LAST, "value": now.replace(microsecond=0).isoformat(), "updated_at": now_iso(),
                               "updated_by": actor}, upsert_key="key")  # no audit row every ten minutes
+    return assign_running(db, actor)
+
+
+def assign_running(db: DB, actor: str = "growth-lab") -> dict:
+    """Put new drafts into every running assigned test's arms (no timing guard: the worker's job registry has one)."""
     exps = [e for e in db.all("experiments", "status='running'") if _res(e).get("mode") == "assigned"]
     return {"assigned": sum(len(assign(db, e["experiment_id"], actor)) for e in exps)} if exps else {"assigned": 0}
 

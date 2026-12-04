@@ -685,6 +685,31 @@ TABLES: dict[str, list[tuple[str, str, str]]] = {
         ("variant_id", "text", ""),
         ("asset_id", "text", ""),
     ],
+    # scheduled worker jobs (pln_agent/jobs.py): one row per run, kept 14 days ...
+    "job_runs": [
+        ("id", "pk", ""),
+        ("job", "text", "NOT NULL"),
+        ("started_at", "ts", ""),
+        ("finished_at", "ts", ""),
+        ("duration_ms", "int", ""),
+        ("status", "text", ""),  # ok | failed | skipped
+        ("error", "text", ""),
+        ("detail", "json", ""),
+        ("actor", "text", ""),  # worker | the admin who pressed "Run now"
+    ],
+    # ... and each job's due-ness + overlap lock (lock_until: another tick/instance leaves it alone until then)
+    "job_state": [
+        ("job", "text", "PRIMARY KEY"),
+        ("last_started_at", "ts", ""),
+        ("last_finished_at", "ts", ""),
+        ("last_status", "text", ""),
+        ("last_error", "text", ""),
+        ("last_duration_ms", "int", ""),
+        ("consecutive_failures", "int", "DEFAULT 0"),
+        ("lock_owner", "text", ""),
+        ("lock_until", "ts", ""),
+        ("created_at", "ts", ""),
+    ],
     # ... and every render's wall-clock seconds (render_variant).
     "render_usage": [
         ("id", "pk", ""),
@@ -718,6 +743,8 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS ix_sched_slot ON schedules(slot_at)",
     "CREATE INDEX IF NOT EXISTS ix_llm_usage_at ON llm_usage(at)",
     "CREATE INDEX IF NOT EXISTS ix_render_usage_at ON render_usage(at)",
+    "CREATE INDEX IF NOT EXISTS ix_job_runs_job ON job_runs(job, started_at)",
+    "CREATE INDEX IF NOT EXISTS ix_job_runs_started ON job_runs(started_at)",
 ]
 
 # Timestamps are stored as ISO-8601 TEXT on every backend: the engine compares and

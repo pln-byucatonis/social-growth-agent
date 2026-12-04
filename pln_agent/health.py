@@ -12,6 +12,7 @@ of the pipeline, not at whether the code runs:
 * drafting loop: is the planner looking at clips over and over without making anything?
 * editor: is the editor paused (model allowance used up) or falling behind?
 * community escalations: is an escalated comment waiting on a person for over 12 hours?
+* worker jobs: has a scheduled job (pln_agent/jobs.py) failed 3 times in a row, or not run for 3x its interval?
 
 The result is saved (settings_kv `pipeline_health`) so pages read it without recomputing, and sent to CloudWatch
 (namespace PLN/SocialAgent) so an alarm can email someone.
@@ -142,6 +143,16 @@ def checks(db: DB, settings, now: datetime | None = None) -> list[dict]:
         (f"{old} drafts waiting for the editor over {EDITOR_BEHIND_HOURS} h" if old else "Editor keeping up"),
         "Reels wait for the editor and critic before they reach Approvals." if (paused or old) else "", "/queue", old)
 
+    try:  # the worker's scheduled jobs (pln_agent/jobs.py): failing in a row, or not running at all
+        from . import jobs
+        bad = jobs.problems(db, now)
+        add("job_failures", not bad, "bad",
+            f"{len(bad)} worker job{'s' if len(bad) != 1 else ''} failing or not running" if bad else "Worker jobs running",
+            "; ".join(f"{b['job']}: {b['reason']}" for b in bad[:4]) if bad else "", "/jobs", len(bad))
+        out[-1]["jobs"] = [b["job"] for b in bad]
+    except Exception as e:  # noqa: BLE001
+        add("job_failures", False, "warn", "Couldn't read the worker jobs", str(e)[:200], "/jobs", None)
+
     try:  # Meta logins last ~60 days; publishing and analytics stop silently when one lapses
         from .oauth import meta_user_token_status
         st = meta_user_token_status()
@@ -189,7 +200,7 @@ def latest(db: DB) -> dict | None:
 METRICS = {"new_drafts": "NewDrafts24h", "runsheet_tomorrow": "RunSheetTomorrow", "waiting_approval": "WaitingApproval",
            "published": "Published48h", "failed_posts": "FailedPosts24h", "meta_token": "MetaTokenDaysLeft",
            "review_queue": "ReviewQueue", "stalled_tasks": "StalledTasks",
-           "community_escalations": "CommunityEscalations12h"}
+           "community_escalations": "CommunityEscalations12h", "job_failures": "JobFailures"}
 
 
 def _send_metrics(res: dict) -> str:
@@ -202,7 +213,22 @@ def _send_metrics(res: dict) -> str:
         data = [{"MetricName": METRICS[c["key"]], "Value": float(c["value"] or 0), "Unit": "Count"}
                 for c in res["checks"] if c["key"] in METRICS and c["value"] is not None]
         data.append({"MetricName": "HealthProblems", "Value": float(len(problems(res))), "Unit": "Count"})
-        boto3.client("cloudwatch").put_metric_data(Namespace="PLN/SocialAgent", MetricData=data)
+        data += _job_dimensions(res)
+        cw = boto3.client("cloudwatch")
+        for i in range(0, len(data), 1000):  # PutMetricData takes at most 1000 values per call
+            cw.put_metric_data(Namespace="PLN/SocialAgent", MetricData=data[i:i + 1000])
         return "sent"
     except Exception as e:  # noqa: BLE001 — the page still shows the problems
         return f"failed: {str(e)[:120]}"
+
+
+def _job_dimensions(res: dict) -> list[dict]:
+    """JobFailures per job (dimension Job=<name>): 1 for each job flagged, 0 for every other registered job, so a
+    per-job alarm clears when the job recovers. The undimensioned JobFailures is the count the main alarm watches."""
+    c = next((c for c in res.get("checks") or [] if c["key"] == "job_failures"), None)
+    if not c or c["value"] is None:
+        return []
+    from .jobs import JOBS
+    bad = set(c.get("jobs") or [])
+    return [{"MetricName": "JobFailures", "Dimensions": [{"Name": "Job", "Value": j.name}],
+             "Value": 1.0 if j.name in bad else 0.0, "Unit": "Count"} for j in JOBS]

@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block title %}Jobs{% endblock %}{% block body %}
+<div class="ph"><div class="t"><div class="eyebrow">Admin</div><h1>Worker jobs</h1>
+<p>Everything the worker does, as scheduled jobs. The scheduler ticks every minute and runs whichever are due, publisher first; each runs on its own, so one failing doesn't stop the rest. A job that fails {{ streak }} times in a row, or hasn't run for {{ stale }}× its interval, shows on Health and alarms in CloudWatch. Run history is kept {{ retention }} days.</p></div></div>
+{% if problems %}<div class="flash err"><b>Needs a look:</b> {% for p in problems %}{{ p.job }} ({{ p.reason }}){{ '; ' if not loop.last }}{% endfor %}</div>{% endif %}
+<div class="card flush"><div class="tw"><table class="stack"><thead><tr><th>Job</th><th>Schedule</th><th>Last run</th><th>Status</th><th>Took</th><th>Fails 24 h</th><th>Next due</th><th>Last error</th></tr></thead><tbody>
+{% for r in rows %}<tr><td data-l="Job"><a href="{{ base }}/jobs/{{ r.name }}"><b>{{ r.name }}</b></a><span class="sub">{{ r.description }}</span></td>
+<td data-l="Schedule" class="small nowrap">{{ r.schedule }}{% if r.needs_ops %}<span class="sub">needs ops DB</span>{% endif %}{% if r.background %}<span class="sub">background</span>{% endif %}</td>
+<td data-l="Last run" class="nowrap" title="{{ r.last_started_at or '' }}">{{ r.last_started_at|ago }}</td>
+<td data-l="Status">{% if r.running %}{{ chip('x', 'info', 'Running') }}{% elif r.last_status == 'ok' %}{{ chip('x', 'ok', 'OK') }}{% elif r.last_status == 'failed' %}{{ chip('x', 'bad', 'Failed' ~ (' ×' ~ r.consecutive_failures if r.consecutive_failures > 1 else '')) }}{% elif r.last_status == 'skipped' %}{{ chip('x', 'warn', 'Skipped') }}{% else %}<span class="faint small">not yet</span>{% endif %}</td>
+<td data-l="Took" class="small nowrap">{% if r.last_duration_ms is not none %}{{ '%.1f'|format(r.last_duration_ms / 1000) }} s{% endif %}</td>
+<td data-l="Fails 24 h">{{ r.failures_24h or '' }}</td>
+<td data-l="Next due" class="nowrap small" title="{{ r.next_due }}">{{ r.next_due|ago }}</td>
+<td data-l="Last error" class="small muted">{{ (r.last_error or '')|truncate(120) if r.last_status == 'failed' else '' }}</td></tr>
+{% endfor %}</tbody></table></div></div>
+{% endblock %}

@@ -46,6 +46,7 @@ app = FastAPI(title="PLN Social Growth Agent", docs_url=None, redoc_url=None)
 templates = Jinja2Templates(directory=str(HERE / "templates"))
 from .ui import register as _register_ui  # noqa: E402
 fmt = _register_ui(templates, settings, lambda: db())
+from .jobs_routes import router as _jobs_router  # noqa: E402 — /jobs (worker job registry)
 settings.render_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/renders", StaticFiles(directory=str(settings.render_dir)), name="renders")
 _db: DB | None = None
@@ -2193,16 +2194,22 @@ def audit(request: Request, actor: str = "", q: str = ""):
 
 @app.post("/internal/tick")
 def internal_tick(ops: int = 0):
-    """One worker pass (publisher + status poll; `?ops=1` also refreshes from the ops portal).
-    Called by EventBridge Scheduler: App Runner throttles CPU between requests, so a background
-    thread is not a reliable clock there."""
+    """One worker pass: every due job in pln_agent/jobs.py (publisher first; the ops portal refresh every 6 hours by
+    its own schedule, so `?ops=1` is accepted but no longer needed). Called by EventBridge Scheduler: App Runner
+    throttles CPU between requests, so a background thread is not a reliable clock there."""
     from ..worker import tick
     r = tick(db(), settings, bool(ops))
-    return {"ok": True, "planned": r["planned"], "publisher": r["publisher"],
-            "ops_clips": (r.get("ops_clips") or {}).get("imported")}
+    oc = r.get("ops_clips")
+    return {"ok": True, "planned": r.get("planner", r.get("planned", 0)), "publisher": r.get("publisher", []),
+            "ops_clips": oc.get("imported") if isinstance(oc, dict) else None,
+            "jobs": {k: (v if isinstance(v, str) else ("failed" if isinstance(v, dict) and "failed" in v else "ok"))
+                     for k, v in r.items()}}
 
 
 @app.get("/healthz")
 def healthz():
     return {"ok": True, "dry_run": settings.dry_run, "publishing_enabled": settings.publishing_enabled,
             "kill_switch": kill_switch_on(db()), "time": datetime.now(timezone.utc).isoformat()}
+
+
+app.include_router(_jobs_router)

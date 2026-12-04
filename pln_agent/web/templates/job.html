@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}Job {{ j.name }}{% endblock %}{% block body %}
+<div class="ph"><div class="t"><div class="eyebrow"><a href="{{ base }}/jobs">Worker jobs</a></div><h1>{{ j.name }}</h1>
+<p>{{ j.description }}. Runs {{ j.schedule }}{% if j.needs_ops %}, when the ops portal database is connected{% endif %}{% if j.background %}, on its own thread{% endif %}; a run is assumed dead after {{ j.timeout_min }} min.</p></div>
+<div class="acts"><form method="post" action="{{ base }}/jobs/{{ j.name }}/run" class="inline"><button>Run now</button></form></div></div>
+<div class="card"><p class="small">Last run {{ j.last_started_at|ago }}{% if j.last_status %} · {{ j.last_status }}{% endif %}{% if j.last_duration_ms is not none %} · {{ '%.1f'|format(j.last_duration_ms / 1000) }} s{% endif %} · next due {{ j.next_due|ago }} · {{ j.failures_24h }} failure{{ '' if j.failures_24h == 1 else 's' }} in 24 h{% if j.consecutive_failures %} · {{ j.consecutive_failures }} in a row{% endif %}{% if j.running %} · {{ chip('x', 'info', 'Running') }}{% endif %}</p>
+{% if j.last_status == 'failed' and j.last_error %}<pre class="small">{{ j.last_error }}</pre>{% endif %}</div>
+<div class="card flush"><div class="ch"><h2>Last {{ runs|length }} run{{ '' if runs|length == 1 else 's' }}</h2></div><div class="tw"><table class="stack"><thead><tr><th>Started</th><th>Status</th><th>Took</th><th>By</th><th>Result</th></tr></thead><tbody>
+{% for r in runs %}<tr><td data-l="Started" class="nowrap" title="{{ r.started_at }}">{{ r.started_at|when(true) }}<span class="sub">{{ r.started_at|ago }}</span></td>
+<td data-l="Status">{{ chip('x', 'ok' if r.status == 'ok' else ('bad' if r.status == 'failed' else 'warn'), r.status) }}</td>
+<td data-l="Took" class="small nowrap">{{ '%.1f'|format((r.duration_ms or 0) / 1000) }} s</td><td data-l="By" class="small">{{ r.actor or 'worker' }}</td>
+<td data-l="Result" class="small muted">{% if r.error %}{{ r.error }}{% elif r.detail %}<details><summary class="clip2">{{ r.detail|tojson|truncate(110) }}</summary><pre>{{ r.detail|tojson(indent=1) }}</pre></details>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5"><div class="empty">No runs recorded yet.</div></td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}
