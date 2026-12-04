@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block title %}Autopilot{% endblock %}{% block body %}
+<style>.ap-post{display:flex;gap:12px;align-items:flex-start}.ap-media{width:90px;aspect-ratio:9/16;object-fit:cover;background:#000;border-radius:8px;flex:none}</style>
+<div class="ph"><div class="t"><div class="eyebrow">Today</div><h1>Autopilot</h1>
+<p>A lane (one account, one format) posts without a person once people have approved its last {{ bar }} posts in a row and someone switches it on. Each post still needs a critic score of {{ critic|round(0)|int }}/10 or better. Sponsor posts, rights flags, unconfirmed names and PREDCT clips always wait for a person. Pull a post back before it goes out and the lane's streak starts again.</p></div>
+<div class="acts"><form method="post" action="{{ base }}/autopilot/switch" class="inline"><input type="hidden" name="on" value="{{ '0' if on else '1' }}">{% if not user %}<input name="actor" placeholder="Your name" required style="width:110px">{% endif %}
+<button class="{{ 'danger' if on else 'primary' }}">{{ 'Turn autopilot off' if on else 'Turn autopilot on' }}</button></form></div></div>
+<div class="kpis"><div class="kpi"><div class="v">{{ 'On' if on else 'Off' }}</div><div class="l">Autopilot</div></div>
+<div class="kpi"><div class="v">{{ lanes|selectattr('on')|list|length }}</div><div class="l">Lanes switched on</div></div>
+<div class="kpi"><div class="v">{{ lanes|selectattr('qualifies')|list|length }}</div><div class="l">Lanes at {{ bar }} in a row</div></div>
+<div class="kpi"><div class="v">{{ rows|length }}</div><div class="l">Auto-approved in 7 days</div></div></div>
+
+<div class="card"><div class="ch"><h2>Auto-approved this week</h2></div>
+{% if rows %}<div class="tw"><table class="stack"><thead><tr><th>Post</th><th>Goes out</th><th></th></tr></thead><tbody>
+{% for r in rows %}<tr><td><div class="ap-post">{% if r.render_url %}<video src="{{ r.render_url }}" controls playsinline preload="none" class="ap-media"></video>{% endif %}
+<div style="min-width:0"><a href="{{ base }}/variant/{{ r.variant_id }}"><b class="clip2">{{ r.hook or r.variant_id }}</b></a><span class="sub">{{ r.account_id|acct }} · {{ r.format or 'post' }} · approved {{ r.at|ago }}</span></div></div></td>
+<td class="nowrap small">{{ chip(r.state) }}{% if r.slot_at %}<span class="sub">{{ r.slot_at|ago }}</span>{% endif %}</td>
+<td class="act">{% if r.can_pull %}<form method="post" action="{{ base }}/autopilot/pull" class="inline"><input type="hidden" name="vid" value="{{ r.variant_id }}"><input name="note" placeholder="Why (optional)" style="width:140px">{% if not user %}<input name="actor" placeholder="Your name" required style="width:110px">{% endif %}<button class="sm danger">Pull back</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="empty">Nothing auto-approved in the last 7 days.</div>{% endif %}</div>
+
+<div class="card"><div class="ch"><h2>Lanes</h2></div>
+{% if lanes %}<div class="tw"><table class="stack"><thead><tr><th>Account</th><th>Format</th><th>Approved in a row</th><th>Waiting</th><th></th></tr></thead><tbody>
+{% for l in lanes %}<tr><td>{{ l.account_id|acct }}</td><td>{{ l.format }}</td>
+<td class="nowrap">{{ l.streak }} / {{ bar }}{% if l.qualifies %} <span class="chip ok">qualifies</span>{% endif %}</td><td>{{ l.waiting }}</td>
+<td class="act"><form method="post" action="{{ base }}/autopilot/lane" class="inline"><input type="hidden" name="lane" value="{{ l.lane }}"><input type="hidden" name="on" value="{{ '0' if l.on else '1' }}">{% if not user %}<input name="actor" placeholder="Your name" required style="width:110px">{% endif %}
+<button class="sm {{ 'danger' if l.on else ('primary' if l.qualifies else 'ghost') }}" {{ 'title="Switch on now; it posts on its own once it reaches the bar"' if not l.on and not l.qualifies }}>{{ 'Switch off' if l.on else 'Switch on' }}</button></form></td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="empty">No lanes yet.</div>{% endif %}</div>
+{% endblock %}

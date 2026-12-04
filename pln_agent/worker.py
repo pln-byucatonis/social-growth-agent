@@ -53,6 +53,11 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
     from .community import send_approved
     out = {"publisher": run_publisher(db, settings), "status": poll_statuses(db, settings),
            "replies": len(send_approved(db, settings, actor="worker"))}
+    try:  # switched-on lanes that cleared the bar approve and book their own routine posts (pln_agent/autopilot.py)
+        from . import autopilot
+        out["autopilot"] = autopilot.run(db, settings)
+    except Exception as e:  # noqa: BLE001
+        out["autopilot"] = {"error": str(e)[:200]}
     if do_ops and settings.ops_database_url:
         from .ops_sources import import_ops_accounts, import_ops_clips
         ops = DB(settings.ops_database_url, init=False)
