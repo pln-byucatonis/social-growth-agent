@@ -276,6 +276,29 @@ def variant_overlay(request: Request, vid: str, hook_text: str = Form(""), hook:
     return back(request, f"/variant/{vid}", "Saved — re-rendering with the new on-screen text and style (about two minutes).")
 
 
+# Registered before /render: {vid:path} is greedy, so /render would otherwise also catch .../cuts/render.
+@router.post("/variant/{vid:path}/cuts/render")
+def variant_cuts_render(request: Request, vid: str, use_ops: str = Form("on")):
+    """Video Production: all three cuts. With use_ops, ask the ops pipeline for subject-tracked 9:16 versions
+    first (they render automatically when ready); otherwise render now with the agent's own crop."""
+    import threading
+
+    from ...media import render_cuts
+    from ...ops_vertical import request_cuts
+    actor = request.state.user or "dashboard"
+    if use_ops == "on":
+        try:
+            r = request_cuts(db(), vid, actor)
+        except Exception as e:  # noqa: BLE001
+            return back(request, f"/variant/{vid}", err=f"ops vertical request failed: {str(e)[:200]}")
+        if r.get("requested"):
+            return back(request, f"/variant/{vid}", f"Asked ops for subject-tracked 9:16 cuts {', '.join(r['requested'])} — "
+                                                    "they render here automatically when ready (a few minutes).")
+    threading.Thread(target=lambda: render_cuts(DB(core.settings.database_url, init=False), vid, core.settings, actor),
+                     daemon=True).start()
+    return back(request, f"/variant/{vid}", "Rendering all cuts — refresh in a couple of minutes.")
+
+
 @router.post("/variant/{vid:path}/render")
 def do_render(request: Request, vid: str):
     """Renders take longer than the portal proxy's 25s window, so run them in the background."""
@@ -452,28 +475,6 @@ def dropped_restore(request: Request, vid: str = Form(...), actor: str = Form(""
     except WorkflowError as e:
         return back(request, dest, err=str(e))
     return back(request, dest, "Back in Approvals — its checks have been re-run.")
-
-
-@router.post("/variant/{vid:path}/cuts/render")
-def variant_cuts_render(request: Request, vid: str, use_ops: str = Form("on")):
-    """Video Production: all three cuts. With use_ops, ask the ops pipeline for subject-tracked 9:16 versions
-    first (they render automatically when ready); otherwise render now with the agent's own crop."""
-    import threading
-
-    from ...media import render_cuts
-    from ...ops_vertical import request_cuts
-    actor = request.state.user or "dashboard"
-    if use_ops == "on":
-        try:
-            r = request_cuts(db(), vid, actor)
-        except Exception as e:  # noqa: BLE001
-            return back(request, f"/variant/{vid}", err=f"ops vertical request failed: {str(e)[:200]}")
-        if r.get("requested"):
-            return back(request, f"/variant/{vid}", f"Asked ops for subject-tracked 9:16 cuts {', '.join(r['requested'])} — "
-                                                    "they render here automatically when ready (a few minutes).")
-    threading.Thread(target=lambda: render_cuts(DB(core.settings.database_url, init=False), vid, core.settings, actor),
-                     daemon=True).start()
-    return back(request, f"/variant/{vid}", "Rendering all cuts — refresh in a couple of minutes.")
 
 
 @router.post("/variant/{vid:path}/cut")

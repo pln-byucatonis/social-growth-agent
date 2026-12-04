@@ -1256,7 +1256,7 @@
   ],
   "name": "variant_cuts_render",
   "resolves": {
-   "POST": "do_render"
+   "POST": "variant_cuts_render"
   }
  },
  {
