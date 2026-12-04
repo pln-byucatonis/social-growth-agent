@@ -928,6 +928,15 @@ def voice_remove(request: Request, brand_id: str, rule_id: str = Form(...), acto
     return back(request, f"/voice?brand={brand_id}#{brand_id}", "Rule removed.")
 
 
+@app.get("/gauge", response_class=HTMLResponse)
+def gauge_page(request: Request, days: int = 14):
+    """Is the factory running: posts a day, autopilot share, footage-to-post time, followers."""
+    from .. import gauge
+    from .. import health
+    days = max(7, min(days, 60))
+    return page(request, "gauge.html", g=gauge.build(db(), days), problems=health.problems(health.latest(db())))
+
+
 @app.get("/autopilot", response_class=HTMLResponse)
 def autopilot_page(request: Request):
     """Lanes that may post without a person, what they posted, and the switches."""

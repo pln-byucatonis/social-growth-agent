@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block title %}Factory gauge{% endblock %}{% block body %}
+{% set mx = (g.per_day.values()|max) or 1 %}
+<style>.gbars{display:flex;align-items:flex-end;gap:4px;height:120px;margin-top:8px}.gbar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}.gbar i{display:block;width:100%;background:var(--accent,#4fb3e8);border-radius:3px 3px 0 0;min-height:2px}.gbar span{font-size:11px;color:#9ca3af;margin-top:4px;white-space:nowrap}</style>
+<div class="ph"><div class="t"><div class="eyebrow">Today</div><h1>Factory gauge</h1>
+<p>Is the factory running? Live posts only, from recorded numbers. Target by Jan 15: 25+ posts a day, 70%+ on autopilot, under 6 hours from footage to first post.</p></div>
+<div class="acts"><div class="seg">{% for d in (7, 14, 30) %}<a href="{{ base }}/gauge?days={{ d }}" class="{{ 'on' if g.days == d }}">{{ d }} days</a>{% endfor %}</div></div></div>
+<div class="kpis">
+<div class="kpi"><div class="v">{{ g.avg_per_day }}</div><div class="l">Posts a day ({{ g.days }}-day average)</div></div>
+<div class="kpi"><div class="v">{{ g.last7 }}</div><div class="l">Posts in the last 7 days</div></div>
+<div class="kpi"><div class="v">{{ ((g.autopilot_share * 100)|round|int ~ '%') if g.autopilot_share is not none else '—' }}</div><div class="l">Approved by autopilot</div></div>
+<div class="kpi"><div class="v">{{ (g.lag_hours_median ~ ' h') if g.lag_hours_median is not none else '—' }}</div><div class="l">Footage to post (median{{ ', ' ~ g.lag_n ~ ' posts' if g.lag_n }})</div></div>
+<div class="kpi"><div class="v">{{ g.waiting }}</div><div class="l">Waiting for review</div></div>
+<div class="kpi"><div class="v">{{ g.scheduled }}</div><div class="l">Booked to go out</div></div></div>
+{% if problems %}<div class="card"><div class="ch"><h2>Problems right now</h2></div><ul class="list">{% for p in problems %}<li><div class="body"><b>{{ p.title }}</b>{% if p.detail %}<span class="sub">{{ p.detail }}</span>{% endif %}</div><a class="chip" href="{{ base }}{{ p.link }}">Open</a></li>{% endfor %}</ul></div>{% endif %}
+<div class="card"><div class="ch"><h2>Live posts a day</h2></div>
+<div class="gbars" role="img" aria-label="Live posts per day">{% for d, n in g.per_day.items() %}<div class="gbar" title="{{ d }}: {{ n }}"><i style="height:{{ (n / mx * 100)|round|int }}%"></i><span>{{ d[8:] }}</span></div>{% endfor %}</div></div>
+<div class="card"><div class="ch"><h2>Followers</h2></div>
+{% if g.followers %}<div class="tw"><table class="stack"><thead><tr><th>Account</th><th>Now</th><th>7 days ago</th><th>Change</th></tr></thead><tbody>
+{% for f in g.followers %}<tr><td>{{ f.account_id|acct }}</td><td>{{ '{:,.0f}'.format(f.now) if f.now is not none else '—' }}</td><td>{{ '{:,.0f}'.format(f.week_ago) if f.week_ago is not none else '—' }}</td><td>{{ ('{:+,.0f}'.format(f.change)) if f.change is not none else '—' }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="empty">No follower counts recorded yet.</div>{% endif %}</div>
+<p class="faint small">Cost per post isn't recorded yet, so it isn't shown.</p>
+{% endblock %}
