@@ -610,7 +610,7 @@ TABLES: dict[str, list[tuple[str, str, str]]] = {
         ("category", "text", ""),
         ("sentiment", "text", ""),
         ("priority", "int", ""),
-        ("status", "text", ""),  # drafted | needs_answer | escalated | flagged_spam | no_action | approved | ignored | replied | simulated_reply | own
+        ("status", "text", ""),  # drafted | needs_answer | escalated | flagged_spam | no_action | approved | ignored | replied | simulated_reply | own | hide_approved | hidden | simulated_hide
         ("escalation", "text", ""),
         ("draft_reply", "text", ""),
         ("draft_gaps", "json", ""),
@@ -620,6 +620,10 @@ TABLES: dict[str, list[tuple[str, str, str]]] = {
         ("replied_at", "ts", ""),
         ("send_result", "json", ""),
         ("fetched_at", "ts", ""),
+        ("kind", "text", ""),  # comment | reply | mention
+        ("draft_source", "text", ""),  # llm | template | edited
+        ("risk", "json", ""),  # {risk: low|medium|high, reasons: [...]}
+        ("context", "json", ""),  # {caption, permalink, thumbnail, title}: what the comment is on
     ],
     # Publishing Strategist: configurable starting cadence + the current measured recommendation.
     "cadence": [

@@ -1,23 +1,51 @@
 {% extends "base.html" %}{% block title %}Community{% endblock %}{% block body %}
-<div class="ph"><div class="t"><div class="eyebrow">Today · Community Manager</div><h1>Community</h1>
-<p>Comments on each account's latest {{ cfg.max_posts_per_account }} Instagram and Facebook posts (last {{ cfg.post_lookback_days }} days). Threats, safety, legal and sponsor/press comments go to a person and never get a drafted reply. Replies only send once you approve them, under the same gates as publishing.</p></div>
+<div class="ph"><div class="t"><div class="eyebrow">Today · Community Manager</div><h1>Community desk</h1>
+<p>Comments and mentions on Instagram, Facebook and YouTube: new ones every {{ cfg.frequent_every_min }} min on posts from the last {{ cfg.frequent_post_days }} days, and a full pass over the last {{ cfg.post_lookback_days }} days every 6 hours. Threats, safety, legal, sponsor/press comments and risky drafts go to a person. Replies and hides only happen once you approve them, under the same gates as publishing.</p></div>
 <div class="acts"><form method="post" action="{{ base }}/community/refresh" class="inline"><button>Fetch comments now</button></form></div></div>
-<div class="kpis"><div class="kpi"><div class="v">{{ s.comments|num }}</div><div class="l">Comments, last {{ s.days }} days</div></div>
-<a class="kpi {{ 'bad' if s.open_escalations }}" href="{{ base }}/community?status=escalated"><div class="v">{{ s.open_escalations }}</div><div class="l">Escalated</div></a>
-<a class="kpi {{ 'warn' if s.awaiting_approval }}" href="{{ base }}/community"><div class="v">{{ s.awaiting_approval }}</div><div class="l">Replies waiting for you</div></a>
+
+<div class="kpis">
+<a class="kpi {{ 'warn' if sla.unanswered }}" href="{{ base }}/community"><div class="v">{{ sla.unanswered }}</div><div class="l">Unanswered</div></a>
+<div class="kpi {{ 'bad' if (sla.oldest_unanswered_hours or 0) > 24 else ('warn' if (sla.oldest_unanswered_hours or 0) > 4) }}"><div class="v">{{ ('%g h'|format(sla.oldest_unanswered_hours)) if sla.oldest_unanswered_hours is not none else '—' }}</div><div class="l">Oldest unanswered</div></div>
+<a class="kpi {{ 'bad' if sla.escalated_over_alert else ('warn' if s.open_escalations) }}" href="{{ base }}/community?status=escalated"><div class="v">{{ sla.by_status.get('escalated', 0) }}</div><div class="l">Escalated{% if sla.escalated_over_alert %} · {{ sla.escalated_over_alert }} over {{ cfg.escalation_alert_hours }} h{% endif %}</div></a>
 <div class="kpi"><div class="v">{{ ('%g h'|format(s.median_reply_hours)) if s.median_reply_hours is not none else '—' }}</div><div class="l">Median reply time</div></div></div>
-<div class="card"><div class="fbar"><div class="seg">{% for st, nm in [('', 'Needs action'), ('escalated', 'Escalated'), ('flagged_spam', 'Spam'), ('replied,simulated_reply', 'Replied'), ('ignored,no_action', 'Ignored')] %}<a href="{{ base }}/community{% if st %}?status={{ st }}{% endif %}" class="{{ 'on' if (request.query_params.get('status','') == st) }}">{{ nm }}</a>{% endfor %}</div>
-<span class="faint small grow">{% for k, v in s.by_category.items() %}{{ k|label }} {{ v }}{{ ' · ' if not loop.last }}{% endfor %}</span></div></div>
-{% for c in rows %}<div class="card" style="border-left:3px solid {{ 'var(--bad)' if c.priority == 0 else ('var(--warn)' if c.priority == 1 else 'var(--line)') }}">
-<div class="fbar"><b>{{ c.author }}</b><span class="faint small">on {{ c.account_id|acct }} · {{ c.created_at|ago }} · ♥ {{ c.like_count or 0 }}</span><span class="grow"></span>{{ chip(c.category,'muted',c.category|label) }}{{ chip(c.status) }}</div>
-<p style="font-size:15px;margin:8px 0">{{ c.text }}</p>{% if c.escalation %}<div class="flash err small">Escalated: {{ c.escalation }}</div>{% endif %}
-{% if c.status in ('drafted','needs_answer') %}<form method="post" action="{{ base }}/community/{{ c.comment_id }}/decide"><textarea name="text" rows="2">{{ c.draft_reply }}</textarea>
-{% if c.draft_gaps %}<p class="small" style="color:var(--warn)">Missing: {{ c.draft_gaps|join(', ') }} — set it in config/community.json, or write the reply yourself.</p>{% endif %}
-<div class="fbar" style="margin-top:8px">{% if not user %}<input name="actor" placeholder="Your name">{% endif %}<button class="primary sm" name="action" value="approve">Approve reply</button><button class="sm" name="action" value="ignore">Ignore</button><button class="sm danger" name="action" value="escalate">Escalate</button></div></form>
-{% elif c.status == 'approved' %}<div class="msg me"><div class="who">Approved by {{ c.decided_by }} · sends on the next minute</div>{{ c.reply_text }}</div>
+
+<div class="card"><div class="fbar"><div class="seg">{% for st, nm in [('', 'Needs action'), ('escalated', 'Escalated'), ('drafted', 'Drafted'), ('needs_answer', 'Needs answer'), ('approved,hide_approved', 'Approved'), ('flagged_spam', 'Spam'), ('replied,simulated_reply', 'Replied'), ('hidden,simulated_hide', 'Hidden'), ('ignored,no_action', 'Ignored')] %}{% set n = namespace(v=0) %}{% for x in (st or 'escalated,needs_answer,drafted,approved,hide_approved').split(',') %}{% set n.v = n.v + sla.by_status.get(x, 0) %}{% endfor %}<a href="{{ base }}/community{% if st %}?status={{ st }}{% endif %}" class="{{ 'on' if (f.status == st) }}">{{ nm }} <span class="faint">{{ n.v }}</span></a>{% endfor %}</div></div>
+<form method="get" class="fbar" style="margin-top:8px">{% if f.status %}<input type="hidden" name="status" value="{{ f.status }}">{% endif %}
+<select name="account"><option value="">All accounts</option>{% for a in comment_accounts %}<option value="{{ a }}" {{ 'selected' if a == f.account }}>{{ a|acct }}</option>{% endfor %}</select>
+<select name="brand"><option value="">All brands</option>{% for b in comment_brands %}<option value="{{ b }}" {{ 'selected' if b == f.brand }}>{{ b|brand }}</option>{% endfor %}</select>
+<select name="platform"><option value="">All platforms</option>{% for p in ['instagram', 'facebook', 'youtube'] %}<option value="{{ p }}" {{ 'selected' if p == f.platform }}>{{ p|platform }}</option>{% endfor %}</select>
+<select name="kind"><option value="">Comments, replies and mentions</option>{% for k in ['comment', 'reply', 'mention'] %}<option value="{{ k }}" {{ 'selected' if k == f.kind }}>{{ k|label }}s</option>{% endfor %}</select>
+<select name="risk"><option value="">Any risk</option>{% for r in ['low', 'medium', 'high', 'unrated'] %}<option value="{{ r }}" {{ 'selected' if r == f.risk }}>{{ r|label }} risk</option>{% endfor %}</select>
+<button class="sm">Filter</button>{% if f.account or f.brand or f.platform or f.kind or f.risk %}<a class="small" href="{{ base }}/community{% if f.status %}?status={{ f.status }}{% endif %}">Clear</a>{% endif %}</form></div>
+
+{% set bulk = rows|selectattr('bulk_ok')|list %}
+{% if bulk %}<form id="bulk" method="post" action="{{ base }}/community/bulk-approve" class="card fbar"><input type="hidden" name="next" value="{{ here }}">
+<b>{{ bulk|length }} low-risk draft{{ 's' if bulk|length != 1 }}</b><span class="faint small grow">Tick the ones that are right as written and approve them together. Medium/high risk and drafts with gaps go one by one.</span>
+{% if not user %}<input name="actor" placeholder="Your name">{% endif %}<button class="primary sm">Approve selected</button></form>{% endif %}
+
+{% for c in rows %}{% set rk = (c.risk or {}).get('risk') %}<div class="card" style="border-left:3px solid {{ 'var(--bad)' if c.priority == 0 or rk == 'high' else ('var(--warn)' if c.priority == 1 else 'var(--line)') }}">
+<div class="fbar">{% if c.bulk_ok %}<input type="checkbox" name="ids" value="{{ c.comment_id }}" form="bulk" aria-label="Select for bulk approve">{% endif %}
+<b>{{ c.author }}</b><span class="faint small">{{ c.kind|label }} on {{ c.account_id|acct }} · {{ c.platform|platform }} · {{ c.created_at|ago }} · ♥ {{ c.like_count or 0 }}</span><span class="grow"></span>
+{{ chip(c.category,'muted',c.category|label) }}{% if rk %}{{ chip(rk, 'bad' if rk == 'high' else ('warn' if rk == 'medium' else 'ok'), rk ~ ' risk') }}{% endif %}{% if c.draft_source %}{{ chip(c.draft_source, 'muted', c.draft_source) }}{% endif %}{{ chip(c.status) }}</div>
+{% if c.context %}<div class="fbar small faint" style="margin-top:6px">{% if c.context.thumbnail %}<img class="thumb" src="{{ c.context.thumbnail }}" alt="" loading="lazy">{% endif %}<span class="grow clip2">{{ c.context.title or c.context.caption or 'Post' }}</span>{% if c.context.permalink %}<a href="{{ c.context.permalink }}" target="_blank" rel="noopener">Open post ↗</a>{% endif %}</div>{% endif %}
+{% if c.parent %}<div class="msg small" style="margin-top:6px"><div class="who">In reply to {{ c.parent.author }}</div>{{ c.parent.text }}</div>{% endif %}
+<p style="font-size:15px;margin:8px 0">{{ c.text }}</p>
+{% if c.escalation %}<div class="flash err small">Escalated: {{ c.escalation }}</div>{% endif %}
+{% if rk and rk != 'low' and c.risk.reasons %}<p class="small" style="color:var(--warn)">Risk check: {{ c.risk.reasons|join('; ') }}</p>{% endif %}
+{% if c.status in ('drafted','needs_answer','escalated') %}<form method="post" action="{{ base }}/community/{{ c.comment_id }}/decide"><input type="hidden" name="next" value="{{ here }}">
+<textarea name="text" rows="2" placeholder="Write the reply">{{ c.draft_reply or '' }}</textarea>
+{% if c.draft_gaps %}<p class="small" style="color:var(--warn)">Missing: {{ c.draft_gaps|join(', ') }} — set links in config/community.json, or write the reply yourself.</p>{% endif %}
+<div class="fbar" style="margin-top:8px">{% if not user %}<input name="actor" placeholder="Your name">{% endif %}
+<button class="primary sm" name="action" value="approve">Approve reply</button><button class="sm" name="action" value="edit">Save draft</button>
+<button class="sm" name="action" value="ignore">{{ 'Mark resolved' if c.status == 'escalated' else 'Ignore' }}</button>{% if c.status != 'escalated' %}<button class="sm danger" name="action" value="escalate">Escalate</button>{% endif %}
+{% if c.kind != 'mention' %}<button class="sm danger" name="action" value="hide" title="Hide it on the platform (spam, abuse). Simulated unless live publishing is on.">Hide</button>{% endif %}</div></form>
+{% elif c.status in ('approved', 'hide_approved') %}<div class="msg me"><div class="who">{{ 'Hide' if c.status == 'hide_approved' else 'Reply' }} approved by {{ c.decided_by }} · goes on the next minute</div>{{ c.reply_text or '' }}</div>
 {% elif c.status in ('replied','simulated_reply') %}{% if c.reply_text %}<div class="msg me"><div class="who">{{ (c.send_result or {}).get('mode', 'seen on platform')|label }} reply</div>{{ c.reply_text }}</div>{% endif %}
-{% else %}<form method="post" action="{{ base }}/community/{{ c.comment_id }}/decide" class="fbar">{% if not user %}<input name="actor" placeholder="Your name">{% endif %}<button class="sm" name="action" value="reopen">Reopen</button>{% if c.status == 'escalated' %}<button class="sm" name="action" value="ignore">Mark resolved</button>{% endif %}</form>{% endif %}</div>
+{% else %}<form method="post" action="{{ base }}/community/{{ c.comment_id }}/decide" class="fbar"><input type="hidden" name="next" value="{{ here }}">{% if not user %}<input name="actor" placeholder="Your name">{% endif %}<button class="sm" name="action" value="reopen">Reopen</button>
+{% if c.status == 'flagged_spam' %}<button class="sm danger" name="action" value="hide">Hide</button><button class="sm" name="action" value="ignore">Ignore</button>{% endif %}</form>{% endif %}
+{% if (c.send_result or {}).get('error') %}<p class="small" style="color:var(--bad)">Last send failed: {{ c.send_result.error }}</p>{% endif %}</div>
 {% else %}<div class="empty">Nothing here. Press "Fetch comments now". If an account shows a permission error, add instagram_manage_comments and pages_read_user_content to the Meta app and reconnect.</div>{% endfor %}
+
 <div class="card"><div class="ch"><h2>What people keep asking</h2><span class="faint small">content ideas · {{ cfg.faq_min_people }}+ different people</span></div>
-{% if faqs %}<ul class="list">{% for f in faqs %}<li><div class="body"><b>{{ f.idea }}</b><span class="sub">{{ f.brand_id|brand }} · {{ f.category|label }} · {{ f.people }} people</span><span class="sub">{{ f.examples|join(' · ') }}</span></div></li>{% endfor %}</ul>{% else %}<div class="empty">No repeated questions yet.</div>{% endif %}</div>
+{% if faqs %}<ul class="list">{% for fq in faqs %}<li><div class="body"><b>{{ fq.idea }}</b><span class="sub">{{ fq.brand_id|brand }} · {{ fq.category|label }} · {{ fq.people }} people</span><span class="sub">{{ fq.examples|join(' · ') }}</span></div></li>{% endfor %}</ul>{% else %}<div class="empty">No repeated questions yet.</div>{% endif %}</div>
 {% endblock %}

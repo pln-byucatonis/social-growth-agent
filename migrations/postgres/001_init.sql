@@ -611,7 +611,11 @@ CREATE TABLE IF NOT EXISTS comments (
   decided_at TEXT,
   replied_at TEXT,
   send_result JSONB,
-  fetched_at TEXT
+  fetched_at TEXT,
+  kind TEXT,
+  draft_source TEXT,
+  risk JSONB,
+  context JSONB
 );
 
 CREATE TABLE IF NOT EXISTS cadence (
