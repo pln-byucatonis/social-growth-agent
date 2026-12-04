@@ -706,6 +706,9 @@ TABLES: dict[str, list[tuple[str, str, str]]] = {
         ("last_error", "text", ""),
         ("last_duration_ms", "int", ""),
         ("consecutive_failures", "int", "DEFAULT 0"),
+        ("runs_day", "text", ""),     # UTC date runs_today counts for
+        ("runs_today", "int", ""),    # every run, recorded in job_runs or not (quiet runs of frequent jobs aren't)
+        ("last_ok_at", "ts", ""),
         ("lock_owner", "text", ""),
         ("lock_until", "ts", ""),
         ("created_at", "ts", ""),

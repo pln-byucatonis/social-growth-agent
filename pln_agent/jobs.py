@@ -32,6 +32,8 @@ FAIL_STREAK = 3       # consecutive failures before the health check flags a job
 STALE_FACTOR = 3      # a job not run for this many intervals is flagged
 GRACE_S = 30          # ticks arrive ~60 s apart with jitter: a 1-minute job is due after 30 s, not 60
 ERROR_CHARS = 1000
+QUIET_UNDER_MIN = 15  # jobs this frequent get a job_runs row only when they fail, are slow or report work ...
+QUIET_MAX_MS = 5000   # ... (slow = this long); their quiet runs only bump job_state.runs_today / last_ok_at
 DETAIL_CHARS = 4000
 BACKGROUND = True     # tests set False; an in-memory database also runs background jobs inline
 
@@ -108,16 +110,17 @@ class Job:
     needs_ops: bool = False      # skipped (recorded) when no ops portal database is configured
     background: bool = False     # own thread + connection (minutes of work); the tick doesn't wait
     legacy: Callable[[DB], datetime | None] | None = None  # the old kv timestamp, read once on first sight
+    did_work: Callable[[Any], bool] | None = None  # did a run do anything (default: jobs.did_work on the result)
 
 
 JOBS: list[Job] = []
 
 
 def register(name: str, description: str, schedule: Schedule, timeout_min: int = 15, needs_ops: bool = False,
-             background: bool = False, legacy=None):
+             background: bool = False, legacy=None, did_work=None):
     def deco(fn):
         JOBS[:] = [j for j in JOBS if j.name != name]
-        JOBS.append(Job(name, description, schedule, fn, timeout_min, needs_ops, background, legacy))
+        JOBS.append(Job(name, description, schedule, fn, timeout_min, needs_ops, background, legacy, did_work))
         return fn
     return deco
 
@@ -170,9 +173,10 @@ def _ensure_states(db: DB, now: datetime) -> dict[str, dict]:
     otherwise jobs slower than every 15 min are staggered a couple of minutes apart instead of all firing now."""
     have = states(db)
     stagger = 0
-    for j in JOBS:
-        if j.name in have:
-            continue
+    missing = [j for j in JOBS if j.name not in have]
+    if not missing:
+        return have  # the usual tick: one statement
+    for j in missing:
         last = None
         try:
             last = j.legacy(db) if j.legacy else None
@@ -192,20 +196,20 @@ def _ensure_states(db: DB, now: datetime) -> dict[str, dict]:
     return states(db)
 
 
-def _acquire(db: DB, job: Job, now: datetime) -> tuple[str, dict] | None:
-    """Take the job's lock; None when another tick/instance holds an unexpired one."""
-    owner = uuid.uuid4().hex
-    until = _iso(now + timedelta(minutes=job.timeout_min))
-    db.execute("UPDATE job_state SET lock_owner=?, lock_until=? WHERE job=? AND "
-               "(lock_until IS NULL OR lock_until='' OR lock_until < ?)", [owner, until, job.name, _iso(now)])
-    row = db.one("SELECT * FROM job_state WHERE job=?", [job.name])
-    if not row or row.get("lock_owner") != owner:
-        return None
-    return owner, row
-
-
-def _release(db: DB, job: Job, owner: str) -> None:
-    db.execute("UPDATE job_state SET lock_owner=NULL, lock_until=NULL WHERE job=? AND lock_owner=?", [job.name, owner])
+def _lock(db: DB, due: list[Job], now: datetime, owner: str) -> dict[str, dict]:
+    """Take the locks of every job in `due` whose lock is free or expired, in two statements whatever the count
+    (one UPDATE, one read-back). Returns the fresh state rows of the jobs this owner now holds."""
+    if not due:
+        return {}
+    case = " ".join("WHEN ? THEN ?" for _ in due)
+    params: list = [owner]
+    for j in due:
+        params += [j.name, _iso(now + timedelta(minutes=j.timeout_min))]
+    params += [j.name for j in due] + [_iso(now)]
+    db.execute(f"UPDATE job_state SET lock_owner=?, lock_until=CASE job {case} END "
+               f"WHERE job IN ({', '.join('?' for _ in due)}) AND (lock_until IS NULL OR lock_until='' OR lock_until < ?)",
+               params)
+    return {r["job"]: r for r in db.query("SELECT * FROM job_state WHERE lock_owner=?", [owner])}
 
 
 def _detail(result: Any) -> dict:
@@ -216,10 +220,21 @@ def _detail(result: Any) -> dict:
     return {"result": json.loads(s)} if len(s) <= DETAIL_CHARS else {"truncated": s[:DETAIL_CHARS]}
 
 
-def _execute(job: Job, ctx: Ctx, owner: str) -> dict:
-    """Run the job (lock held), record the run, update state, release the lock. Never raises.
-    Due-ness counts from the tick's clock (ctx.now), so a job late in a slow tick keeps its cadence."""
-    db = ctx.db
+def did_work(result: Any) -> bool:
+    """Did a run report doing something? Non-zero numbers, non-empty lists, errors; not status strings or flags."""
+    if isinstance(result, bool) or result is None or isinstance(result, str):
+        return False
+    if isinstance(result, (int, float)):
+        return result != 0
+    if isinstance(result, (list, tuple, set)):
+        return len(result) > 0
+    if isinstance(result, dict):
+        return any(bool(v) if k in ("error", "errors", "failed") else did_work(v) for k, v in result.items())
+    return True
+
+
+def _execute(job: Job, ctx: Ctx) -> dict:
+    """Run the job (its lock already held). Never raises and writes nothing: the outcome is a record for _finish."""
     started = datetime.now(timezone.utc)
     t0 = time.monotonic()
     status, error, result = "ok", "", None
@@ -232,20 +247,61 @@ def _execute(job: Job, ctx: Ctx, owner: str) -> dict:
     except Exception as e:  # noqa: BLE001 — isolated: logged, recorded, the next job still runs
         log.exception("job %s failed", job.name)
         status, error = "failed", f"{type(e).__name__}: {e}"[:ERROR_CHARS]
-    ms = int((time.monotonic() - t0) * 1000)
-    finished = datetime.now(timezone.utc)
+    return {"job": job, "started": started, "finished": datetime.now(timezone.utc),
+            "ms": int((time.monotonic() - t0) * 1000), "status": status, "error": error, "result": result,
+            "actor": ctx.actor, "now": ctx.now}
+
+
+def _quiet(rec: dict, db: DB) -> bool:
+    """A frequent job's routine run that did nothing: counted in job_state, no job_runs row."""
+    job = rec["job"]
+    return (job.schedule.interval(db) < QUIET_UNDER_MIN and rec["status"] == "ok" and rec["ms"] < QUIET_MAX_MS
+            and not (job.did_work or did_work)(rec["result"]))
+
+
+_STATE_COLS = ("job", "last_started_at", "last_finished_at", "last_status", "last_error", "last_duration_ms",
+               "consecutive_failures", "runs_day", "runs_today", "last_ok_at", "created_at", "lock_owner", "lock_until")
+
+
+def _finish(db: DB, owner: str, held: dict[str, dict], recs: list[dict], release: list[str] = (),
+            keep_all: bool = False) -> None:
+    """Record a tick's runs in at most two statements: one multi-row job_runs INSERT (only runs worth keeping) and
+    one job_state upsert that also releases the locks (only where this owner still holds them). Jobs in `release`
+    were locked but turned out not due: their row is written back unchanged, unlocked."""
     try:
-        db.insert("job_runs", {"job": job.name, "started_at": _iso(started), "finished_at": _iso(finished),
-                               "duration_ms": ms, "status": status, "error": error or None,
-                               "detail": _detail(result) if status != "failed" else {}, "actor": ctx.actor})
-        prev = db.one("SELECT consecutive_failures FROM job_state WHERE job=?", [job.name]) or {}
-        streak = int(prev.get("consecutive_failures") or 0) + 1 if status == "failed" else 0
-        db.execute("UPDATE job_state SET last_started_at=?, last_finished_at=?, last_status=?, last_error=?, "
-                   "last_duration_ms=?, consecutive_failures=?, lock_owner=NULL, lock_until=NULL WHERE job=? AND lock_owner=?",
-                   [_iso(min(ctx.now, started)), _iso(finished), status, error or None, ms, streak, job.name, owner])
-    except Exception:  # noqa: BLE001 — bookkeeping failing must not break the tick; the lock expires on its own
-        log.exception("job %s: recording the run failed", job.name)
-    return {"status": status, "result": result, "error": error, "duration_ms": ms}
+        runs = [{"job": r["job"].name, "started_at": _iso(r["started"]), "finished_at": _iso(r["finished"]),
+                 "duration_ms": r["ms"], "status": r["status"], "error": r["error"] or None,
+                 "detail": _detail(r["result"]) if r["status"] != "failed" else {}, "actor": r["actor"]}
+                for r in recs if keep_all or not _quiet(r, db)]
+        if runs:
+            db.insert_many("job_runs", runs)
+        rows = []
+        for r in recs:
+            prev = held.get(r["job"].name) or {}
+            day = r["now"].date().isoformat()
+            ok = r["status"] == "ok"
+            rows.append({**{c: prev.get(c) for c in _STATE_COLS}, "job": r["job"].name,
+                         "last_started_at": _iso(min(r["now"], r["started"])), "last_finished_at": _iso(r["finished"]),
+                         "last_status": r["status"], "last_error": r["error"] or None, "last_duration_ms": r["ms"],
+                         "consecutive_failures": int(prev.get("consecutive_failures") or 0) + 1 if r["status"] == "failed" else 0,
+                         "runs_day": day,
+                         "runs_today": (int(prev.get("runs_today") or 0) if prev.get("runs_day") == day else 0) + 1,
+                         "last_ok_at": _iso(r["finished"]) if ok else prev.get("last_ok_at"), "lock_owner": owner})
+        rows += [{**{c: held[n].get(c) for c in _STATE_COLS}, "lock_owner": owner} for n in release if n in held]
+        if not rows:
+            return
+        vals = ", ".join("(" + ", ".join("?" for _ in _STATE_COLS) + ")" for _ in rows)
+        sets = ", ".join(f"{c}=excluded.{c}" for c in _STATE_COLS if c not in ("job", "lock_owner", "lock_until"))
+        db.execute(f"INSERT INTO job_state ({', '.join(_STATE_COLS)}) VALUES {vals} ON CONFLICT(job) DO UPDATE SET "
+                   f"{sets}, lock_owner=NULL, lock_until=NULL WHERE job_state.lock_owner = excluded.lock_owner",
+                   [row[c] for row in rows for c in _STATE_COLS])
+    except Exception:  # noqa: BLE001 — bookkeeping failing must not break the tick; the locks expire on their own
+        log.exception("jobs: recording the runs failed")
+
+
+def _summary(r: dict) -> Any:
+    return r["result"] if r["status"] == "ok" else ({"failed": r["error"]} if r["status"] == "failed"
+                                                    else {"skipped": r["result"]})
 
 
 def _own_connection(ctx: Ctx) -> bool:
@@ -253,62 +309,70 @@ def _own_connection(ctx: Ctx) -> bool:
     return BACKGROUND and ":memory:" not in url
 
 
-def _start_background(job: Job, ctx: Ctx, owner: str) -> None:
+def _start_background(job: Job, ctx: Ctx, owner: str, row: dict) -> None:
     def work():
         own = DB(ctx.settings.database_url, init=False)
-        _execute(job, Ctx(own, ctx.settings, ctx.now, ctx.actor), owner)
+        _finish(own, owner, {job.name: row}, [_execute(job, Ctx(own, ctx.settings, ctx.now, ctx.actor))])
     threading.Thread(target=work, daemon=True, name=f"pln-job-{job.name}").start()
 
 
 def run_due(db: DB, settings, now: datetime | None = None, only: list[str] | None = None) -> dict:
     """Run every due job, in registry order. Returns {job: result | 'started' | 'locked' | {'failed': error}};
-    jobs that weren't due are left out."""
+    jobs that weren't due are left out.
+
+    Statements of its own per tick: 1 when nothing is due (read job_state); otherwise 2 to lock every due job at once,
+    then 1 job_state upsert (state + lock release) and at most 1 job_runs insert at the end. A crash mid-tick records
+    nothing; the locks expire after each job's timeout and the jobs run again."""
     now = now or datetime.now(timezone.utc)
     st = _ensure_states(db, now)
     ctx = Ctx(db, settings, now)
     out: dict[str, Any] = {}
-    for job in JOBS:
-        if only is not None and job.name not in only:
+    due = [j for j in JOBS if (only is None or j.name in only)
+           and j.schedule.is_due(_parse((st.get(j.name) or {}).get("last_started_at")), now, db)]
+    if not due:
+        return out
+    owner = uuid.uuid4().hex
+    try:
+        held = _lock(db, due, now, owner)
+    except Exception as e:  # noqa: BLE001 — e.g. a database blip: everything waits for the next tick
+        log.exception("jobs: taking locks failed")
+        return {j.name: {"failed": str(e)[:200]} for j in due}
+    recs, release = [], []
+    for job in due:
+        fresh = held.get(job.name)
+        if fresh is None:
+            out[job.name] = "locked"
             continue
-        s = st.get(job.name) or {}
-        try:
-            if not job.schedule.is_due(_parse(s.get("last_started_at")), now, db):
-                continue
-            got = _acquire(db, job, now)
-            if not got:
-                out[job.name] = "locked"
-                continue
-            owner, fresh = got
-            # another instance may have finished it between our read and the lock: check again on the fresh row
-            if not job.schedule.is_due(_parse(fresh.get("last_started_at")), now, db):
-                _release(db, job, owner)
-                continue
-        except Exception as e:  # noqa: BLE001 — e.g. a database blip: this job waits for the next tick
-            log.exception("job %s: due check failed", job.name)
-            out[job.name] = {"failed": str(e)[:200]}
+        # another instance may have run it between our read and the lock: check again on the fresh row
+        if not job.schedule.is_due(_parse(fresh.get("last_started_at")), now, db):
+            release.append(job.name)
             continue
         if job.background and _own_connection(ctx):
-            _start_background(job, ctx, owner)
+            _start_background(job, ctx, owner, fresh)  # keeps its lock until its thread records the run
             out[job.name] = "started"
             continue
-        r = _execute(job, ctx, owner)
-        out[job.name] = r["result"] if r["status"] == "ok" else ({"failed": r["error"]} if r["status"] == "failed"
-                                                                  else {"skipped": r["result"]})
+        r = _execute(job, ctx)
+        recs.append(r)
+        out[job.name] = _summary(r)
+    _finish(db, owner, held, recs, release)
     return out
 
 
 def run_now(db: DB, settings, name: str, actor: str = "dashboard") -> dict:
     """Run one job now whatever its schedule (the /jobs "Run now" button), on the caller's thread and connection.
-    Still takes the lock, so it can't overlap the tick's run of the same job."""
+    Still takes the lock, so it can't overlap the tick's run of the same job. Always recorded in job_runs."""
     job = get(name)
     if not job:
         raise KeyError(name)
     now = datetime.now(timezone.utc)
     _ensure_states(db, now)
-    got = _acquire(db, job, now)
-    if not got:
+    owner = uuid.uuid4().hex
+    held = _lock(db, [job], now, owner)
+    if name not in held:
         return {"status": "locked", "error": "already running (another tick or instance holds its lock)"}
-    return _execute(job, Ctx(db, settings, now, actor), got[0])
+    r = _execute(job, Ctx(db, settings, now, actor))
+    _finish(db, owner, held, [r], keep_all=True)  # a "Run now" is always worth a row
+    return {"status": r["status"], "result": r["result"], "error": r["error"], "duration_ms": r["ms"]}
 
 
 # ---- reading: /jobs page + health ----------------------------------------------------------------
@@ -332,6 +396,9 @@ def overview(db: DB, now: datetime | None = None) -> list[dict]:
                      "last_duration_ms": s.get("last_duration_ms"),
                      "consecutive_failures": int(s.get("consecutive_failures") or 0),
                      "running": bool(lock and lock > now), "failures_24h": fails.get(j.name, 0),
+                     "runs_today": int(s.get("runs_today") or 0) if s.get("runs_day") == now.date().isoformat() else 0,
+                     "last_ok_at": s.get("last_ok_at"),
+                     "quiet": j.schedule.interval(db) < QUIET_UNDER_MIN,
                      "next_due": _iso(j.schedule.next_due(last, now, db))})
     return rows
 
@@ -409,7 +476,8 @@ def _community(c: Ctx):
     return run_frequent(c.db, c.now, actor="worker")
 
 
-@register("autopilot", "Switched-on lanes that cleared the bar approve and book their routine posts", EVERY_MIN)
+@register("autopilot", "Switched-on lanes that cleared the bar approve and book their routine posts", EVERY_MIN,
+          did_work=lambda r: bool((r or {}).get("approved")))
 def _autopilot(c: Ctx):
     from . import autopilot
     return autopilot.run(c.db, c.settings)
@@ -548,7 +616,7 @@ def _video(c: Ctx):
 
 
 @register("team_tasks", "Advance Agent Team tasks; start the CodeBuild runner for heavy steps (background)", EVERY_MIN,
-          background=True, timeout_min=30)
+          background=True, timeout_min=30, did_work=lambda r: isinstance(r, str) and r.endswith("started"))
 def _team_tasks(c: Ctx):
     from . import team_tasks
     return team_tasks.run_pass(c.db, c.settings)

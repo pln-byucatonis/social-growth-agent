@@ -427,8 +427,9 @@ def run_due(db: DB, settings: Settings | None = None, now: datetime | None = Non
 
 
 def every_min(db: DB) -> int:
-    """How often the frequent pass runs (the worker's job registry reads this: pln_agent/jobs.py)."""
-    return int(config(db).get("frequent_every_min", 15))
+    """How often the frequent pass runs (the worker's job registry reads this every tick: pln_agent/jobs.py). From
+    config/community.json only: it isn't a team parameter, and config(db) would cost four settings reads a minute."""
+    return int(json.loads((CONFIG_DIR / "community.json").read_text()).get("frequent_every_min", 15))
 
 
 def run_frequent(db: DB, now: datetime | None = None, transport=None, token_for=None, actor: str = "worker", llm=None) -> dict:

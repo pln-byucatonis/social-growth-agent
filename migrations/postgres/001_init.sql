@@ -699,6 +699,9 @@ CREATE TABLE IF NOT EXISTS job_state (
   last_error TEXT,
   last_duration_ms INTEGER,
   consecutive_failures INTEGER DEFAULT 0,
+  runs_day TEXT,
+  runs_today INTEGER,
+  last_ok_at TEXT,
   lock_owner TEXT,
   lock_until TEXT,
   created_at TEXT

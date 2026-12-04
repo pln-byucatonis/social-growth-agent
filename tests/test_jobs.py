@@ -22,12 +22,12 @@ class Fake:
     def __init__(self):
         self.calls = []
 
-    def job(self, name, every=1, fail=False, daily="", **kw):
+    def job(self, name, every=1, fail=False, daily="", quiet=False, **kw):
         def fn(c):
             self.calls.append(name)
             if fail:
                 raise RuntimeError(f"{name} broke")
-            return {"did": name}
+            return {"sent": 0, "errors": {}} if quiet else {"did": name, "n": 1}
         return Job(name, f"test {name}", Schedule(every_min=every, daily_at=daily), fn, **kw)
 
 
@@ -75,12 +75,12 @@ class RunnerTests(unittest.TestCase):
         self.registry(self.f.job("a"), self.f.job("b", fail=True), self.f.job("c"))
         out = jobs.run_due(self.db, self.s, NOW)
         self.assertEqual(self.f.calls, ["a", "b", "c"], "a failing job doesn't stop the ones after it")
-        self.assertEqual(out["a"], {"did": "a"})
+        self.assertEqual(out["a"], {"did": "a", "n": 1})
         self.assertIn("b broke", out["b"]["failed"])
         runs = {r["job"]: r for r in self.db.all("job_runs")}
         self.assertEqual({k: r["status"] for k, r in runs.items()}, {"a": "ok", "b": "failed", "c": "ok"})
         self.assertIn("RuntimeError: b broke", runs["b"]["error"])
-        self.assertEqual(runs["a"]["detail"], {"result": {"did": "a"}})
+        self.assertEqual(runs["a"]["detail"], {"result": {"did": "a", "n": 1}})
         self.assertIsNotNone(runs["a"]["duration_ms"])
         st = jobs.states(self.db)
         self.assertEqual((st["b"]["consecutive_failures"], st["b"]["last_status"]), (1, "failed"))
@@ -117,35 +117,34 @@ class RunnerTests(unittest.TestCase):
         self.db.execute("UPDATE job_state SET lock_until=? WHERE job='a'", [iso(NOW + timedelta(minutes=5))])
         self.assertEqual(self.f.calls, [])
         # its lock expires (the instance died mid-run): the next tick takes over
-        self.assertEqual(jobs.run_due(self.db, self.s, NOW + timedelta(minutes=6)), {"a": {"did": "a"}})
+        self.assertEqual(jobs.run_due(self.db, self.s, NOW + timedelta(minutes=6)), {"a": {"did": "a", "n": 1}})
         # only one of two racing ticks gets the lock
-        jobs._ensure_states(self.db, NOW)
-        first = jobs._acquire(self.db, jobs.get("a"), NOW + timedelta(minutes=8))
-        self.assertIsNotNone(first)
-        self.assertIsNone(jobs._acquire(self.db, jobs.get("a"), NOW + timedelta(minutes=8)))
+        at = NOW + timedelta(minutes=8)
+        self.assertIn("a", jobs._lock(self.db, [jobs.get("a")], at, "tick-1"))
+        self.assertEqual(jobs._lock(self.db, [jobs.get("a")], at, "tick-2"), {})
 
     def test_rechecks_due_after_taking_lock(self):
         """Another instance finished the job between our read and our lock: don't run it again."""
         self.registry(self.f.job("a", every=60))
-        jobs._ensure_states(self.db, NOW)
-        real = jobs._acquire
+        jobs._ensure_states(self.db, NOW - timedelta(hours=2))
+        real = jobs._lock
 
-        def racing(db, job, now):
-            db.execute("UPDATE job_state SET last_started_at=? WHERE job=?", [iso(now), job.name])  # the other one ran
-            return real(db, job, now)
-        with mock.patch.object(jobs, "_acquire", racing):
+        def racing(db, due, now, owner):
+            db.execute("UPDATE job_state SET last_started_at=? WHERE job='a'", [iso(now)])  # the other one ran
+            return real(db, due, now, owner)
+        with mock.patch.object(jobs, "_lock", racing):
             self.assertEqual(jobs.run_due(self.db, self.s, NOW), {})
         self.assertEqual(self.f.calls, [])
         self.assertIsNone(jobs.states(self.db)["a"]["lock_owner"])
 
     def test_background_job_runs_inline_on_memory_db(self):
         self.registry(self.f.job("bg", background=True))
-        self.assertEqual(jobs.run_due(self.db, self.s, NOW), {"bg": {"did": "bg"}})
+        self.assertEqual(jobs.run_due(self.db, self.s, NOW), {"bg": {"did": "bg", "n": 1}})
 
     def test_tick_runs_the_registry(self):
         self.registry(self.f.job("publisher"), self.f.job("b", fail=True))
         out = worker.tick(self.db, self.s)
-        self.assertEqual(out["publisher"], {"did": "publisher"})
+        self.assertEqual(out["publisher"], {"did": "publisher", "n": 1})
         self.assertEqual(self.f.calls, ["publisher", "b"])
 
     def test_retention_prune(self):
@@ -159,6 +158,79 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(jobs.run_due(self.db, self.s, NOW + timedelta(hours=1)), {}, "once a day")
         self.assertEqual([r["started_at"] for r in self.db.all("job_runs") if r["job"] == "a"], [iso(recent)])
         self.assertEqual(jobs.prune(self.db, NOW), 0)
+
+
+class QuietRunTests(unittest.TestCase):
+    """Frequent jobs that did nothing write no job_runs row; a tick costs a fixed handful of statements."""
+
+    def setUp(self):
+        self.db, self.s = make(packs=False)
+        self.f = Fake()
+
+    def count(self, fn):
+        from pln_agent.db import DB
+        n = [0]
+        oe, oq = DB.execute, DB._raw_query
+
+        def ce(self_, *a, **k):
+            n[0] += 1
+            return oe(self_, *a, **k)
+
+        def cq(self_, *a, **k):
+            n[0] += 1
+            return oq(self_, *a, **k)
+        with mock.patch.object(DB, "execute", ce), mock.patch.object(DB, "_raw_query", cq):
+            out = fn()
+        return out, n[0]
+
+    def test_quiet_runs_count_but_leave_no_row(self):
+        with mock.patch.object(jobs, "JOBS", [self.f.job("idle", quiet=True), self.f.job("busy"), self.f.job("bad", fail=True),
+                                              self.f.job("hourly", every=60, quiet=True), self.f.job("slow", quiet=True)]), \
+                mock.patch.object(jobs, "QUIET_MAX_MS", 0):
+            jobs._ensure_states(self.db, NOW - timedelta(hours=2))
+            jobs.run_due(self.db, self.s, NOW)
+        with mock.patch.object(jobs, "JOBS", [self.f.job("idle", quiet=True)]):
+            jobs.run_due(self.db, self.s, NOW + timedelta(minutes=1))
+            row = jobs.overview(self.db, NOW + timedelta(minutes=1))[0]
+        # QUIET_MAX_MS=0 made every run "slow" in the first tick: all recorded; the second tick's idle run is quiet
+        self.assertEqual(sorted(r["job"] for r in self.db.all("job_runs")), ["bad", "busy", "hourly", "idle", "slow"])
+        self.assertEqual((row["runs_today"], row["last_status"]), (2, "ok"))
+        self.assertIsNotNone(row["last_ok_at"])
+        self.assertTrue(jobs._quiet({"job": jobs.Job("x", "", Schedule(every_min=1), None), "status": "ok", "ms": 10,
+                                     "result": {"sent": 0, "errors": {}}}, self.db))
+        for r, work in ((0, False), (3, True), ([], False), ([{}], True), ("not due", False), ({"off": True}, False),
+                        ({"errors": {"x": "y"}}, True), ({"approved": [], "held": []}, False), (None, False)):
+            self.assertEqual(jobs.did_work(r), work, r)
+
+    def test_statements_per_tick(self):
+        quiet = [self.f.job(f"j{i}", quiet=True) for i in range(8)]
+        with mock.patch.object(jobs, "JOBS", quiet):
+            jobs.run_due(self.db, self.s, NOW)  # first sight: state rows made
+            out, n = self.count(lambda: jobs.run_due(self.db, self.s, NOW + timedelta(minutes=1)))
+            self.assertEqual(len(out), 8)
+            self.assertLessEqual(n, 4, "read state, lock all, read back, one upsert — whatever the job count")
+            _, idle = self.count(lambda: jobs.run_due(self.db, self.s, NOW + timedelta(minutes=1, seconds=10)))
+            self.assertEqual(idle, 1, "nothing due: one read")
+        self.assertEqual(self.db.all("job_runs"), [], "quiet runs leave no rows")
+        st = jobs.states(self.db)
+        self.assertEqual({s["runs_today"] for s in st.values()}, {2})
+        self.assertTrue(all(s["lock_owner"] is None for s in st.values()), "locks released in the same upsert")
+        # with work and a failure: one more statement for the job_runs insert, no more
+        with mock.patch.object(jobs, "JOBS", quiet + [self.f.job("w"), self.f.job("f", fail=True)]):
+            jobs._ensure_states(self.db, NOW)
+            _, n = self.count(lambda: jobs.run_due(self.db, self.s, NOW + timedelta(minutes=2)))
+        self.assertLessEqual(n, 5)
+        self.assertEqual(sorted(r["job"] for r in self.db.all("job_runs")), ["f", "w"])
+
+    def test_real_idle_tick_bound(self):
+        """The real registry on the test fixtures: an idle minute's tick (every-minute jobs only)."""
+        db, s = make(packs=True)
+        jobs.run_due(db, s, NOW)
+        before = len(db.all("job_runs"))
+        out, n = self.count(lambda: jobs.run_due(db, s, NOW + timedelta(minutes=1)))
+        self.assertIn("publisher", out)
+        self.assertLessEqual(n, 20, out)  # was 54 (41 of them bookkeeping) before quiet runs + batching
+        self.assertLessEqual(len(db.all("job_runs")) - before, 2)
 
 
 class RealRegistryTests(unittest.TestCase):
