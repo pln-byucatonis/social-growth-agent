@@ -348,6 +348,43 @@ CREATE TABLE IF NOT EXISTS moment_searches (
   note TEXT
 );
 
+CREATE TABLE IF NOT EXISTS clip_masters (
+  master_id TEXT PRIMARY KEY,
+  asset_id TEXT,
+  path TEXT,
+  brand_id TEXT,
+  event_name TEXT,
+  event_date TEXT,
+  duration_s DOUBLE PRECISION,
+  rights JSONB,
+  people JSONB,
+  transcript_path TEXT,
+  source TEXT,
+  status TEXT,
+  error TEXT,
+  created_by TEXT,
+  created_at TEXT,
+  analysed_at TEXT,
+  stats JSONB
+);
+
+CREATE TABLE IF NOT EXISTS clip_candidates (
+  candidate_id TEXT PRIMARY KEY,
+  master_id TEXT,
+  start_s DOUBLE PRECISION,
+  end_s DOUBLE PRECISION,
+  payoff_s DOUBLE PRECISION,
+  signals JSONB,
+  score DOUBLE PRECISION,
+  what TEXT,
+  status TEXT,
+  asset_id TEXT,
+  thumb_path TEXT,
+  error TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS music_beds (
   bed_id TEXT PRIMARY KEY,
   path TEXT,
@@ -646,6 +683,8 @@ CREATE INDEX IF NOT EXISTS ix_posts_account ON posts(account_id, published_at);
 CREATE INDEX IF NOT EXISTS ix_scout_source ON scout_moments(source_id, potential);
 
 CREATE INDEX IF NOT EXISTS ix_scout_brand ON scout_moments(brand_id, potential);
+
+CREATE INDEX IF NOT EXISTS ix_clip_candidates_master ON clip_candidates(master_id, score);
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_experiment_arms_variant ON experiment_arms(variant_id);
 

@@ -601,6 +601,9 @@ def needs_compute(db: DB) -> bool:
     from .predct import pending as predct_pending
     if predct_pending(db):
         return True  # PREDCT previews to make / picked moments to cut
+    from .clipper import pending as clipper_pending
+    if clipper_pending(db):
+        return True  # long-form masters to analyse / clipper moments to cut
     return any(t["kind"] in COMPUTE_KINDS and t["status"] in ("todo", "in_progress") for t in tasks(db, open_only=True))
 
 
@@ -697,6 +700,10 @@ def run_runner(settings, max_minutes: int = 50, pause_s: int = 20, idle_passes: 
         found = moment_finder.run_pending(own, ops, settings)  # recordings with nothing usable: search them whole
         if found:
             log.info("runner pass %s: moment finder %s", passes + 1, [(f["media_path"][-40:], f.get("note")) for f in found])
+        from . import clipper
+        clipped = clipper.run_pending(own, settings, os.environ.get("PLN_RENDER_BUCKET"))  # masters -> ranked 9:16 clips
+        if clipped:
+            log.info("runner pass %s: clipper %s", passes + 1, clipped)
         queued = render_queued(own, settings)
         out = advance(own, settings, ops)
         if queued:

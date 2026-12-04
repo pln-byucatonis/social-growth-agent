@@ -19,6 +19,10 @@ Sidecar, version 1:
      "ideas": [{"platform": "...", "hook": "...", "caption": "..."}],   optional copy ideas for the writers' room
      "sent_by": "<portal user>", "sent_at": "<ISO time>"}
 
+Long-form footage: `"kind": "master"` (or a video longer than config/clipper.json `master_min_duration_s`, from
+`duration_s`) is registered with the auto-clipper (clipper.py), which finds, cuts and drafts its best moments; the
+master itself is never drafted whole. Optional `"transcript_path"`: an .srt/.vtt for the whole master.
+
 Rights: cleared only when the sender confirmed PLN owns the footage (`pln_owned`, recorded with who said so) or
 named a licence and owner; anything else arrives blocked in Assets & rights until a person records the licence.
 People: names reach copy only when every person is verified (people.py). Stills are skipped for now: the agent
@@ -94,7 +98,7 @@ def import_inbox(db: DB, bucket: str | None = None, lister=_s3_list, reader=_s3_
     pol = policy()
     keys = lister(bucket, pol["inbox_prefix"])
     media = {k.rsplit(".", 1)[0]: k for k in keys if k.lower().endswith(VIDEO + STILL)}
-    added, skipped = [], []
+    added, skipped, masters = [], [], []
     for side in (k for k in keys if k.endswith(".json")):
         stem = side[:-5]
         if stem not in media:
@@ -119,6 +123,12 @@ def import_inbox(db: DB, bucket: str | None = None, lister=_s3_list, reader=_s3_
         db.audit(actor, "asset_ingested", "assets", aid, {"source": f"media-inbox/{meta.get('source')}", "sidecar": side,
                                                           "rights_cleared": row["rights_verified"]})
         added.append(aid)
+        try:  # long-form footage ("kind": "master", or longer than the clipper's threshold) is clipped, not drafted whole
+            from .clipper import register_from_inbox
+            if register_from_inbox(db, meta, aid, row["media_path"], actor=actor):
+                masters.append(aid)
+        except Exception as e:  # noqa: BLE001 — the asset is in; clipping it can be started from the Clipper page
+            skipped.append({"key": side, "why": f"imported, but not registered for clipping: {str(e)[:120]}"})
     if added or skipped:
         db.audit(actor, "media_inbox_imported", "assets", "", {"added": len(added), "skipped": skipped[:20]})
-    return {"added": added, "skipped": skipped}
+    return {"added": added, "skipped": skipped, **({"masters": masters} if masters else {})}

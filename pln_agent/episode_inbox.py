@@ -14,6 +14,8 @@ The asset id is the same one an ops clip import would give the clip (ops_sources
 skips pipeline clips (`ep-` ids), so a highlight never arrives twice. A clip the ops import brought in before that
 guard (the master, names withheld, the agent's own crop and captions) is upgraded in place to the episode version and
 reported as `upgraded`, so the worker re-drafts its unlocked posts. Idempotent: importing again changes nothing.
+A sidecar that also names its full master file (`media.master` or `master_path`: a key in the bucket or s3://; or an
+s3:// `master`) registers that master with the auto-clipper (clipper.py), once per master.
 """
 from __future__ import annotations
 
@@ -103,7 +105,7 @@ def import_inbox(db: DB, bucket: str | None = None, lister=_s3_list, reader=_s3_
     if not bucket:
         raise EpisodeInboxError("needs PLN_RENDER_BUCKET")
     pol = policy()
-    added, upgraded, skipped = [], [], []
+    added, upgraded, skipped, masters = [], [], [], []
     for side in (k for k in lister(bucket, pol["inbox_prefix"]) if k.endswith(".json")):
         try:
             meta = json.loads(reader(bucket, side))
@@ -113,6 +115,12 @@ def import_inbox(db: DB, bucket: str | None = None, lister=_s3_list, reader=_s3_
         if meta.get("schema") != SCHEMA or not meta.get("id") or not (meta.get("media") or {}).get("vertical"):
             skipped.append({"key": side, "why": "not an episode clip sidecar (schema, id or vertical missing)"})
             continue
+        try:  # the sidecar names its full master file: the auto-clipper looks for more moments in it (clipper.py)
+            from .clipper import register_from_episode
+            if register_from_episode(db, meta, bucket, pol, actor=actor):
+                masters.append(meta["id"])
+        except Exception as e:  # noqa: BLE001 — the pre-cut highlight still comes in
+            skipped.append({"key": side, "why": f"master not registered for clipping: {str(e)[:120]}"})
         existing = db.get("assets", "asset_id", clip_asset_id(meta["id"]))
         if existing and is_episode_asset(existing):
             continue
@@ -136,7 +144,7 @@ def import_inbox(db: DB, bucket: str | None = None, lister=_s3_list, reader=_s3_
     if added or upgraded or skipped:
         db.audit(actor, "episode_inbox_imported", "assets", "",
                  {"added": len(added), "upgraded": len(upgraded), "skipped": skipped[:20]})
-    return {"added": added, "upgraded": upgraded, "skipped": skipped}
+    return {"added": added, "upgraded": upgraded, "skipped": skipped, **({"masters": masters} if masters else {})}
 
 
 def is_episode_asset(asset: dict) -> bool:
