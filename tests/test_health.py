@@ -43,6 +43,19 @@ class HealthTests(unittest.TestCase):
         self.assertFalse(c["waiting_approval"]["ok"], c["waiting_approval"])
         self.assertIn("none approved since never", c["waiting_approval"]["title"])
 
+    def test_stalled_runner_and_backlog(self):
+        old = (datetime.now(timezone.utc) - timedelta(hours=health.STALLED_HOURS + 1)).replace(microsecond=0).isoformat()
+        self.db.insert("team_tasks", {"task_id": "t1", "thread_id": "th", "title": "Render CarJitsu cut", "status": "in_progress",
+                                      "created_at": old, "updated_at": old})
+        self.db.insert("team_tasks", {"task_id": "t2", "thread_id": "th", "title": "fresh", "status": "in_progress",
+                                      "created_at": now_iso(), "updated_at": now_iso()})
+        c = by_key(health.checks(self.db, self.s))
+        self.assertEqual((c["stalled_tasks"]["ok"], c["stalled_tasks"]["value"]), (False, 1))
+        self.assertIn("Render CarJitsu cut", c["stalled_tasks"]["detail"])
+        n = c["review_queue"]["value"]
+        self.assertEqual(c["review_queue"]["ok"], n <= health.QUEUE_MAX)
+        self.assertIn("review_queue", health.METRICS)
+
     def test_run_saves_and_pages_show_the_banner(self):
         from fastapi.testclient import TestClient
         from pln_agent.web import app as web

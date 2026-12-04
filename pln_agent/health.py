@@ -32,6 +32,8 @@ EDITOR_BEHIND_HOURS = 12  # drafts waiting for the editor longer than this
 
 
 TOKEN_WARN_DAYS = 14  # warn this long before a Meta login lapses
+STALLED_HOURS = 6     # a runner task in progress with no update this long has stalled
+QUEUE_MAX = 30        # more posts than this waiting for review is a backlog nobody is working
 
 
 def _iso(dt: datetime) -> str:
@@ -89,6 +91,19 @@ def checks(db: DB, settings, now: datetime | None = None) -> list[dict]:
         f"{len(waiting)} post{'s' if len(waiting) != 1 else ''} waiting for approval" + (f", none approved since {last}" if stale else ""),
         "Finished posts are waiting on the run sheet and nothing has been approved for two days." if stale else "",
         "/runsheet", len(waiting))
+
+    add("review_queue", len(waiting) <= QUEUE_MAX, "warn",
+        f"{len(waiting)} posts in review" + (f", over {QUEUE_MAX}" if len(waiting) > QUEUE_MAX else ""),
+        "The queue is backing up: approve or drop on the run sheet, or park accounts that can't post."
+        if len(waiting) > QUEUE_MAX else "", "/runsheet", len(waiting))
+
+    stuck_since = _iso(now - timedelta(hours=STALLED_HOURS))
+    stalled = db.query("SELECT title FROM team_tasks WHERE status='in_progress' AND updated_at < ? ORDER BY updated_at",
+                       [stuck_since])
+    add("stalled_tasks", not stalled, "bad",
+        f"{len(stalled)} runner task{'s' if len(stalled) != 1 else ''} stalled over {STALLED_HOURS} h" if stalled else "Runner keeping up",
+        "; ".join((t.get("title") or "")[:60] for t in stalled[:3]) + ". Close them on Agent Team, or check the runner."
+        if stalled else "", "/team", len(stalled))
 
     quiet = _iso(now - timedelta(hours=QUIET_HOURS))
     p = (db.one("SELECT COUNT(*) AS n FROM publish_jobs WHERE state IN ('published','simulated') AND updated_at >= ?",
@@ -163,7 +178,8 @@ def latest(db: DB) -> dict | None:
 
 
 METRICS = {"new_drafts": "NewDrafts24h", "runsheet_tomorrow": "RunSheetTomorrow", "waiting_approval": "WaitingApproval",
-           "published": "Published48h", "failed_posts": "FailedPosts24h", "meta_token": "MetaTokenDaysLeft"}
+           "published": "Published48h", "failed_posts": "FailedPosts24h", "meta_token": "MetaTokenDaysLeft",
+           "review_queue": "ReviewQueue", "stalled_tasks": "StalledTasks"}
 
 
 def _send_metrics(res: dict) -> str:
