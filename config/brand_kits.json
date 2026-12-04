@@ -1,0 +1,126 @@
+{
+  "_note": "Brand kits for the branded end card added after each render (pln_agent/endcards.py). Colours are hex; logo_key is an s3:// key or a path relative to the repo (optional: no logo \u2192 name + CTA only). An end card is added only when the platform's length limit leaves room; turn all of them off with the settings switch endcards:on = 0, or one brand with enabled: false. Colours are placeholders until each brand's style guide is supplied.",
+  "defaults": {
+    "primary": "#0B1F3A",
+    "secondary": "#F5C518",
+    "text": "#FFFFFF",
+    "logo_key": "",
+    "cta": "Follow for more",
+    "seconds": 1.5,
+    "enabled": true
+  },
+  "brands": {
+    "pln": {
+      "primary": "#0B1F3A",
+      "secondary": "#F5C518",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow Pro League Network",
+      "enabled": true
+    },
+    "carjitsu": {
+      "primary": "#111111",
+      "secondary": "#E10600",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow CarJitsu for more",
+      "enabled": true
+    },
+    "putt_tour": {
+      "primary": "#0E4D2C",
+      "secondary": "#F2C230",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow Putt Tour",
+      "enabled": true
+    },
+    "world_putting_league": {
+      "primary": "#0E4D2C",
+      "secondary": "#F2C230",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Now Putt Tour: follow along",
+      "enabled": true
+    },
+    "slapfight": {
+      "primary": "#1A1A1A",
+      "secondary": "#D4AF37",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow SlapFIGHT",
+      "enabled": true
+    },
+    "str33t": {
+      "primary": "#121212",
+      "secondary": "#00E0FF",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow STR33T",
+      "enabled": true
+    },
+    "pro_carrom_tour": {
+      "primary": "#5A2D0C",
+      "secondary": "#F4D35E",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow Pro Carrom Tour",
+      "enabled": true
+    },
+    "world_footgolf_tour": {
+      "primary": "#14532D",
+      "secondary": "#FFFFFF",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow World FootGolf Tour",
+      "enabled": true
+    },
+    "ultimate_tire_wrestling": {
+      "primary": "#202020",
+      "secondary": "#FF7A00",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow Ultimate Tire Wrestling",
+      "enabled": true
+    },
+    "cartjitsu": {
+      "primary": "#111111",
+      "secondary": "#7CFC00",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow CartJitsu",
+      "enabled": true
+    },
+    "bronco_off_course": {
+      "primary": "#3B2314",
+      "secondary": "#E07A1F",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow Bronco Off Course",
+      "enabled": true
+    },
+    "coffin_wars": {
+      "primary": "#0D0D0D",
+      "secondary": "#8B0000",
+      "text": "#F5F5F5",
+      "logo_key": "",
+      "cta": "Follow Coffin Wars",
+      "enabled": true
+    },
+    "pln_picks": {
+      "primary": "#0B1F3A",
+      "secondary": "#22C55E",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow PLN Picks",
+      "enabled": true
+    },
+    "pro_mini_golf_tour": {
+      "primary": "#0F3D5E",
+      "secondary": "#FFD23F",
+      "text": "#FFFFFF",
+      "logo_key": "",
+      "cta": "Follow Pro Mini Golf Tour",
+      "enabled": true
+    }
+  }
+}

@@ -241,6 +241,7 @@ def render_variant(db: DB, variant_id: str, settings: Settings, actor: str = "re
     out = v["edl"].get("output")
     font = _font()
     overlay_style, overlay_words, overlay_plan = "", {}, []
+    end_card = None  # branded end card (endcards.py): what happened, recorded with the render
     if not segs or not out:
         status, path, detail = "not_applicable", "", "no video output for this format"
     elif not (asset["media_present"] and shutil.which("ffmpeg")):
@@ -408,6 +409,11 @@ def render_variant(db: DB, variant_id: str, settings: Settings, actor: str = "re
                     "-t", f"{duration:.3f}", str(video)]
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
             clean.unlink(missing_ok=True)  # intermediate only; container disk is small
+            if proc.returncode == 0:  # the brand's end card, when the platform's length limit leaves room
+                from . import endcards
+                end_card = endcards.append(db, video, v, out, has_audio, duration, outdir, font)
+                if end_card.get("added"):
+                    framing += f"; branded end card {end_card['seconds']:g}s"
         if proc.returncode != 0:
             status, path, detail = "render_failed", "", proc.stderr[-800:]
         else:
@@ -424,6 +430,8 @@ def render_variant(db: DB, variant_id: str, settings: Settings, actor: str = "re
                            capture_output=True, timeout=120)
     qc = qc_render(str(outdir / "video.mp4"), out, (v.get("validation") or {}).get("spec") or {}, v.get("platform", "")) \
         if status == "rendered" else {}
+    if qc and end_card:
+        qc["end_card"] = end_card
     if qc and overlay_style:
         qc["overlay_style"] = overlay_style  # recorded with the post so 'what works' can compare looks
         qc["overlay_words"] = overlay_words
@@ -436,6 +444,10 @@ def render_variant(db: DB, variant_id: str, settings: Settings, actor: str = "re
     # a new render invalidates any earlier public link (the file it points at is the old cut)
     db.update("variants", "variant_id", variant_id, {"render_status": status, "render_path": path, "render_qc": qc,
                                                      "public_media_url": "", "updated_at": now_iso()})
+    if end_card is not None:  # recorded in the treatment: was an end card added, and if not why
+        t = dict((db.get("variants", "variant_id", variant_id) or {}).get("treatment") or {})
+        t["end_card"] = end_card
+        db.update("variants", "variant_id", variant_id, {"treatment": t})
     db.audit(actor, "variant_rendered", "variants", variant_id, {"status": status, "detail": detail[:300],
                                                                   "qc": qc.get("summary")})
     return {"variant_id": variant_id, "status": status, "path": path, "detail": detail, "dir": str(outdir), "qc": qc}
