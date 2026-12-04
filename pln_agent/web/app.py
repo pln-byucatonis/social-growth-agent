@@ -928,6 +928,59 @@ def voice_remove(request: Request, brand_id: str, rule_id: str = Form(...), acto
     return back(request, f"/voice?brand={brand_id}#{brand_id}", "Rule removed.")
 
 
+@app.get("/gauge", response_class=HTMLResponse)
+def gauge_page(request: Request, days: int = 14):
+    """Is the factory running: posts a day, autopilot share, footage-to-post time, followers."""
+    from .. import gauge
+    from .. import health
+    days = max(7, min(days, 60))
+    return page(request, "gauge.html", g=gauge.build(db(), days), problems=health.problems(health.latest(db())))
+
+
+@app.get("/autopilot", response_class=HTMLResponse)
+def autopilot_page(request: Request):
+    """Lanes that may post without a person, what they posted, and the switches."""
+    from .. import autopilot as ap
+    d = db()
+    rows = ap.recent(d)
+    for r in rows[:40]:
+        v = d.get("variants", "variant_id", r["variant_id"]) or {}
+        r["render_url"] = _render_url(request, v) if v.get("render_status") == "rendered" else ""
+    return page(request, "autopilot.html", on=ap.is_on(d), lanes=ap.lanes(d), rows=rows,
+                bar=ap.STREAK_BAR, critic=ap.CRITIC_BAR)
+
+
+@app.post("/autopilot/switch")
+def autopilot_switch(request: Request, on: str = Form(""), actor: str = Form("")):
+    from .. import autopilot as ap
+    try:
+        ap.set_switch(db(), on == "1", who(request, actor))
+    except WorkflowError as e:
+        return back(request, "/autopilot", err=str(e))
+    return back(request, "/autopilot", "Autopilot is on: switched-on lanes post on their own." if on == "1"
+                else "Autopilot is off: every post waits for a person.")
+
+
+@app.post("/autopilot/lane")
+def autopilot_lane(request: Request, lane: str = Form(...), on: str = Form(""), actor: str = Form("")):
+    from .. import autopilot as ap
+    try:
+        ap.set_lane(db(), lane, on == "1", who(request, actor))
+    except WorkflowError as e:
+        return back(request, "/autopilot", err=str(e))
+    return back(request, "/autopilot", f"{lane.replace('|', ' · ')} is {'on' if on == '1' else 'off'}.")
+
+
+@app.post("/autopilot/pull")
+def autopilot_pull(request: Request, vid: str = Form(...), note: str = Form(""), actor: str = Form("")):
+    from .. import autopilot as ap
+    try:
+        ap.pull_back(db(), vid, who(request, actor), note)
+    except (ValueError, WorkflowError) as e:
+        return back(request, "/autopilot", err=str(e))
+    return back(request, "/autopilot", "Pulled back to review. That lane's streak starts again.")
+
+
 @app.get("/dropped", response_class=HTMLResponse)
 def dropped_page(request: Request, by: str = "", account: str = "", days: int = 14):
     """Drafts taken out of review lately, with the reason, to restore or re-cut."""

@@ -53,6 +53,11 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
     from .community import send_approved
     out = {"publisher": run_publisher(db, settings), "status": poll_statuses(db, settings),
            "replies": len(send_approved(db, settings, actor="worker"))}
+    try:  # switched-on lanes that cleared the bar approve and book their own routine posts (pln_agent/autopilot.py)
+        from . import autopilot
+        out["autopilot"] = autopilot.run(db, settings)
+    except Exception as e:  # noqa: BLE001
+        out["autopilot"] = {"error": str(e)[:200]}
     if do_ops and settings.ops_database_url:
         from .ops_sources import import_ops_accounts, import_ops_clips
         ops = DB(settings.ops_database_url, init=False)
@@ -61,6 +66,11 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
         from .ops_sources import import_new_clips
         out["new_clips"] = import_new_clips(db, ops, settings.ops_assets_bucket, actor="worker")
         out["intelligence"] = start_intelligence(settings)
+        try:  # mark our own posts in the ops social store so they join their daily numbers (pln_agent/ops_link.py)
+            from .ops_link import link
+            out["ops_link"] = link(db, ops)
+        except Exception as e:  # noqa: BLE001: e.g. the grant isn't in place yet
+            out["ops_link"] = {"error": str(e)[:200]}
         try:  # AI video sent from ops AI Tools (pln_agent/ai_inbox.py)
             from . import ai_inbox
             out["ai_inbox"] = ai_inbox.import_inbox(db, actor="worker")
@@ -76,6 +86,26 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
             out["calendar_feed"] = calendar_feed.refresh(db)
         except Exception as e:  # noqa: BLE001
             out["calendar_feed"] = {"error": str(e)[:200]}
+        try:  # preview, day-of, highlights and recap briefs for each event (pln_agent/event_packs.py)
+            from . import event_packs
+            out["event_packs"] = event_packs.run(db, settings)
+        except Exception as e:  # noqa: BLE001
+            out["event_packs"] = {"error": str(e)[:200]}
+        try:  # daily: refresh every connected account's token, so quiet accounts don't lapse (pln_agent/oauth.py)
+            from .oauth import keep_warm
+            out["tokens"] = keep_warm(db)
+        except Exception as e:  # noqa: BLE001
+            out["tokens"] = {"error": str(e)[:200]}
+        try:  # athletes' handles from the ops portal, for tagging confirmed athletes (pln_agent/talent_handles.py)
+            from . import talent_handles
+            out["talent_handles"] = talent_handles.refresh(db)
+        except Exception as e:  # noqa: BLE001
+            out["talent_handles"] = {"error": str(e)[:200]}
+        try:  # weekly: which angles win on each account, for the writers (pln_agent/learning.py)
+            from . import learning
+            out["learning"] = learning.refresh(db)
+        except Exception as e:  # noqa: BLE001
+            out["learning"] = {"error": str(e)[:200]}
         try:  # highlights from the pln-fast-aws episode pipeline (pln_agent/episode_inbox.py)
             from . import episode_inbox
             out["episode_inbox"] = episode_inbox.import_inbox(db, actor="worker")

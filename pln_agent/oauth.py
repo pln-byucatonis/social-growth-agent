@@ -436,3 +436,28 @@ def access_token(secret_name: str) -> str:
                     "expires_at": int(time.time() + int(body.get("expires_in") or 3600)), "refreshed_at": now_iso()})
         store().put(secret_name, rec)
     return rec["access_token"]
+
+
+KEEP_WARM_KEY = "oauth:keep_warm"
+
+
+def keep_warm(db: DB, force: bool = False, fetch=None) -> dict:
+    """Once a day, touch every connected account's token so expiring ones refresh even on accounts that rarely post.
+    (Google refresh tokens lapse after months unused; TikTok's after a year.) Failures are reported, not raised."""
+    from datetime import datetime, timedelta, timezone
+    last = db.kv_get(KEEP_WARM_KEY, "") or ""
+    if not force and last > (datetime.now(timezone.utc) - timedelta(hours=24)).replace(microsecond=0).isoformat():
+        return {"skipped": "not due"}
+    fetch = fetch or access_token
+    ok, failed = 0, {}
+    for acc in db.all("accounts", "verification_status='oauth_connected'"):
+        ref = acc.get("credential_ref") or ""
+        if not ref.startswith("vault:"):
+            continue
+        try:
+            fetch(ref[len("vault:"):])
+            ok += 1
+        except Exception as e:  # noqa: BLE001
+            failed[acc["account_id"]] = str(e)[:160]
+    db.kv_set(KEEP_WARM_KEY, now_iso(), "oauth")
+    return {"ok": ok, "failed": failed}

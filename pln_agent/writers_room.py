@@ -55,7 +55,9 @@ ANGLE_PENALTY = 0.35  # per win over the streak, up to 1.0
 
 
 def _clean(t: str) -> str:
-    return re.sub(r"[*_#`]+", "", t or "").strip()
+    """Drop markdown marks, keeping @handles intact (they may carry underscores)."""
+    parts = re.split(r"(@[\w.]+)", t or "")
+    return "".join(p if p.startswith("@") else re.sub(r"[*_#`]+", "", p) for p in parts).strip()
 
 
 def facts_for(db: DB, v: dict) -> dict:
@@ -88,6 +90,16 @@ def starting_ideas(asset: dict) -> list[dict]:
         if isinstance(i, dict) and (i.get("hook") or i.get("caption")):
             out.append({k: str(i.get(k) or "")[:300] for k in ("platform", "hook", "caption") if i.get(k)})
     return out[:6]
+
+
+def _handles(db: DB, facts: dict, platform: str) -> list[str]:
+    from .talent_handles import handle_for
+    return [f"{n} = {h}" for n in facts.get("confirmed_athletes") or [] if (h := handle_for(db, n, platform))]
+
+
+def _learned(db: DB, account_id: str) -> str:
+    from .learning import writer_line
+    return writer_line(db, account_id)
 
 
 def _names(asset: dict) -> list[str]:
@@ -164,11 +176,14 @@ def write(db: DB, vid: str, actor: str = "writers-room", llm=None, notes: str = 
                                                           "description is allowed, any other number is not." if market else ""),
                [{"role": "user", "content": f"Voice: {voice}\nPlatform: {v['platform']}\n"
                                             f"Clip description: {json.dumps(facts)}"
+                                            + (f"\n{learned}" if (learned := _learned(db, v["account_id"])) else "")
                                             + (f"\nThis account's recent hooks — don't reuse their wording or their shape "
                                                f"(e.g. another 'Clutch putt …'): {'; '.join(recent)}" if recent else "")
                                             + (f"\nA person confirmed who is in this clip: {', '.join(facts['confirmed_athletes'])}. "
                                                "The caption MAY name them, spelled exactly like that; the hook still names nobody, "
                                                "and any other name is still banned." if facts.get("confirmed_athletes") else "")
+                                            + (f"\nTheir handles on {v['platform']}: {', '.join(tags)}. The caption may tag them with exactly "
+                                               "these handles; never invent or guess a handle." if (tags := _handles(db, facts, v["platform"])) else "")
                                             + (f"\nThe producer's own ideas for this clip — starting points you may build on or beat, "
                                                f"not facts: anything in them the clip description doesn't show is still banned: "
                                                f"{json.dumps(ideas)}" if (ideas := starting_ideas(asset)) else "")
@@ -180,7 +195,9 @@ def write(db: DB, vid: str, actor: str = "writers-room", llm=None, notes: str = 
                            [{"role": "user", "content": CRITIC.format(facts=json.dumps(facts), drafts=json.dumps(drafts))
                              + (f"\nException: the confirmed athletes ({', '.join(facts['confirmed_athletes'])}) may be named in a "
                                 "caption, spelled exactly; that does not disqualify. Naming them in the hook still does."
-                                if facts.get("confirmed_athletes") else "")}], 900))
+                                if facts.get("confirmed_athletes") else "")
+                             + (f" Their handles ({', '.join(tags)}) may be tagged in the caption." if tags else "")}], 900))
+    allowed = {t.split(" = ", 1)[1].lower() for t in tags}
     for s in crit.get("scores") or []:
         i = int(s.get("i", -1))
         if 0 <= i < len(drafts):
@@ -191,6 +208,10 @@ def write(db: DB, vid: str, actor: str = "writers-room", llm=None, notes: str = 
     for d in drafts:
         d.setdefault("score", 0.0)
         copy = d["hook"] + " " + d["caption"]
+        stray = [m for m in re.findall(r"@[\w.]+", copy) if m.lower().rstrip(".") not in allowed]
+        if stray:  # a handle we don't have on file is an invented fact
+            d["score"], d["note"] = 0.0, (d.get("note", "") + f" — unknown handle {stray[0]}").strip(" —")
+        copy = re.sub(r"@[\w.]+", "", copy)  # tagged handles may carry digits; the numbers rule is about the copy
         if d["score"] and CLICHES.search(copy + " " + d["cta"]):
             d["score"] = round(max(0.0, d["score"] - CLICHE_PENALTY), 2)
             d["note"] = (d.get("note", "") + " — stock phrasing").strip(" —")

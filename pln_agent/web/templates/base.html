@@ -99,7 +99,7 @@ video{max-width:100%;max-height:560px;border-radius:8px;background:#000}hr{borde
 {% if dry_run or not publishing_enabled %}<span class="chip info" title="Nothing is posted to live accounts until dry-run is off, publishing is enabled and the account is authorized.">Simulated publishing</span>{% else %}<span class="chip warn">● Live publishing</span>{% endif %}
 {% if user %}<span class="chip">{{ user }}</span>{% endif %}</div></div>
 {% if not embedded %}<nav class="nav">
-{% for g, items in [("Today", [("/", "Today"), ("/runsheet", "Run sheet"), ("/queue", "Approvals"), ("/dropped", "Dropped"), ("/community", "Community")]),
+{% for g, items in [("Today", [("/", "Today"), ("/gauge", "Factory gauge"), ("/runsheet", "Run sheet"), ("/queue", "Approvals"), ("/dropped", "Dropped"), ("/autopilot", "Autopilot"), ("/community", "Community")]),
   ("Plan", [("/briefs", "Briefs"), ("/growth", "Growth brief"), ("/voice", "Brand voice"), ("/calendar", "Calendar"), ("/cadence", "Cadence"), ("/experiments", "Experiments")]),
   ("Content", [("/scout", "Scout"), ("/predct", "PREDCT"), ("/curation", "Curation"), ("/music", "Music"), ("/trends", "Trends"), ("/assets", "Assets"), ("/creative", "Creative DB")]),
   ("Insight", [("/intelligence", "Audience"), ("/competitors", "Competitors"), ("/knowledge", "Knowledge"), ("/migration", "WPL → Putt Tour")]),
