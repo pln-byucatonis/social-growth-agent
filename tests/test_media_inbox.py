@@ -66,3 +66,27 @@ class MediaInboxTests(unittest.TestCase):
         body = r.json()
         self.assertEqual(body["added"], ["in-clip-library-clip-42"])
         self.assertEqual(len(body["drafted"]), 1)
+
+
+class StartingIdeasTests(unittest.TestCase):
+    def test_ideas_and_description_reach_the_writers(self):
+        from pln_agent import writers_room
+        db, _ = make()
+        files = {P + "dam/9.mp4": b"", P + "dam/9.json": _side(source="dam", source_id="9",
+                                                                ideas=[{"platform": "tiktok", "hook": "Nobody taps in a Civic"}])}
+        aid = media_inbox.import_inbox(db, bucket="b", lister=lambda b, p: list(files), reader=lambda b, k: files[k])["added"][0]
+        a = db.get("assets", "asset_id", aid)
+        self.assertEqual(writers_room.starting_ideas(a), [{"platform": "tiktok", "hook": "Nobody taps in a Civic"}])
+        self.assertEqual(writers_room.starting_ideas({"probe": {"episode": {"social_ideas": ["Raw hook", {"x": 1}]}}}),
+                         [{"hook": "Raw hook"}])
+        seen = []
+        db.insert("variants", {"variant_id": "v9", "asset_id": aid, "account_id": "carjitsu.tiktok", "brand_id": "carjitsu",
+                               "platform": "tiktok", "state": "draft", "hook": "h", "caption": "c", "cta": "", "treatment": {}})
+        facts = writers_room.facts_for(db, db.get("variants", "variant_id", "v9"))
+        self.assertIn("armbar", facts["sent_with"])
+        def llm(system, msgs, n):
+            seen.append(msgs[0]["content"])
+            return '{"drafts": []}'
+        with self.assertRaises(ValueError):
+            writers_room.write(db, "v9", llm=llm)
+        self.assertIn("Nobody taps in a Civic", seen[0])
