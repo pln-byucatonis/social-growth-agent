@@ -64,15 +64,15 @@ class StaticMigrationTests(unittest.TestCase):
     def test_make_writes_the_next_migration_from_db_tables(self):
         d = _copy_migrations()
         n = len(M.load(d))
-        tables = {**dbmod.TABLES, "job_runs": [("id", "pk", ""), ("job", "text", "NOT NULL"), ("ok", "bool", "NOT NULL DEFAULT 0")],
+        tables = {**dbmod.TABLES, "probe_runs": [("id", "pk", ""), ("job", "text", "NOT NULL"), ("ok", "bool", "NOT NULL DEFAULT 0")],
                   "comments": dbmod.TABLES["comments"] + [("pinned", "bool", "NOT NULL DEFAULT 0")]}
-        indexes = dbmod.INDEXES + ["CREATE INDEX IF NOT EXISTS ix_job_runs_job ON job_runs(job)"]
+        indexes = dbmod.INDEXES + ["CREATE INDEX IF NOT EXISTS ix_probe_runs_job ON probe_runs(job)"]
         with mock.patch.object(dbmod, "TABLES", tables), mock.patch.object(dbmod, "INDEXES", indexes):
             self.assertTrue(M.diff(M.model([m.sql for m in M.load(d)]), M.declared_model()))
-            path = M.make("job_runs", d)
-            self.assertEqual(path.name, f"{n + 1:03d}_job_runs.sql")
+            path = M.make("probe_runs", d)
+            self.assertEqual(path.name, f"{n + 1:03d}_probe_runs.sql")
             body = path.read_text()
-            self.assertIn("CREATE TABLE IF NOT EXISTS job_runs", body)
+            self.assertIn("CREATE TABLE IF NOT EXISTS probe_runs", body)
             self.assertIn("ALTER TABLE comments ADD COLUMN IF NOT EXISTS pinned BOOLEAN DEFAULT FALSE;", body)
             self.assertEqual(M.diff(M.model([m.sql for m in M.load(d)]), M.declared_model()), [])
             self.assertIsNone(M.make("again", d))  # nothing left to add
