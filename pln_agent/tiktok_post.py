@@ -16,8 +16,6 @@ the publisher refuses to send it. Editing the caption afterwards voids the choic
 """
 from __future__ import annotations
 
-import os
-
 from .db import DB, now_iso
 
 PRIVACY_LABELS = {"PUBLIC_TO_EVERYONE": "Everyone", "MUTUAL_FOLLOW_FRIENDS": "Friends",
@@ -35,9 +33,11 @@ class TikTokPostError(Exception):
     pass
 
 
-def audited() -> bool:
-    """Until TikTok audits the app, every post it sends is private (Only me)."""
-    return os.environ.get("TIKTOK_CLIENT_AUDITED", "false").lower() == "true"
+def audited(db: DB | None = None) -> bool:
+    """Until TikTok audits the app, every post it sends is private (Only me). Audited = TIKTOK_CLIENT_AUDITED=true, or
+    TikTok marked ready on the Platforms page (pln_agent.platforms)."""
+    from .platforms import audited as platform_audited
+    return platform_audited("tiktok", db)
 
 
 def creator_info(account: dict, transport=None) -> dict:
@@ -86,7 +86,7 @@ def choose(db: DB, vid: str, form: dict, info: dict, actor: str) -> dict:
         raise TikTokPostError("commercial content is on: say whether it promotes your own brand, a paid partnership, or both")
     if branded and privacy == "SELF_ONLY":
         raise TikTokPostError("a paid partnership can't be private: choose who can watch it")
-    if not audited() and privacy != "SELF_ONLY":
+    if not audited(db) and privacy != "SELF_ONLY":
         raise TikTokPostError("until TikTok approves the app, posts can only be private (Only me)")
     d, cap = duration(v), info.get("max_duration_s")
     if d and cap and d > cap:

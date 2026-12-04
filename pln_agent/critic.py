@@ -113,7 +113,9 @@ def review(db: DB, variant_id: str, video: str, duration: float) -> dict:
     from .voice import block as voice_rules
     rules = voice_rules(db, v.get("brand_id") or "", "critic")
     content = images(sh) + [{"type": "text", "text": _brief(db, v, duration) + (f"\n\n{rules}" if rules else "")}]
-    raw = _llm(SYSTEM, [{"role": "user", "content": content}], 1200)
+    from .cost import context as cost_context
+    with cost_context(db, "critic", variant_id, v.get("asset_id")):  # cost per post
+        raw = _llm(SYSTEM, [{"role": "user", "content": content}], 1200)
     try:
         out = judge(_json(raw))
     except (ValueError, KeyError, TypeError) as e:

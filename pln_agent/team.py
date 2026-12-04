@@ -269,6 +269,12 @@ def bedrock_call(system: str, messages: list[dict], max_tokens: int = 2500, mode
     except (ClientError, BotoCoreError) as e:
         raise TeamLLMError(str(e)[:300]) from e
     data = json.loads(r["body"].read())
+    try:  # cost per post (pln_agent/cost.py): tokens are billed whatever the answer
+        from .cost import record_llm
+        u = data.get("usage") or {}
+        record_llm(model or MODEL, u.get("input_tokens"), u.get("output_tokens"))
+    except Exception:  # noqa: BLE001 — never break the call
+        pass
     if data.get("stop_reason") == "refusal":
         raise TeamLLMError("the model declined this request")
     return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text").strip()

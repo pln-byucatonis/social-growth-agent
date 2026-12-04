@@ -330,6 +330,10 @@ class LivePathFailureTests(unittest.TestCase):
         self.s = replace(s, **LIVE)
         self.acc = "carjitsu.x.carjitsuusa"
         self.vid = f"{CJ}:{self.acc}"
+        from unittest import mock  # these tests are about retries of the post itself; the X upload has its own tests
+        up = mock.patch("pln_agent.adapters.providers.XAdapter._upload_media", lambda self, v, token: "m1")
+        up.start()
+        self.addCleanup(up.stop)
         go_live(self.db, self.acc)
         approve(self.db, self.vid, "editor")
         schedule(self.db, self.vid, SLOT, "t")

@@ -245,6 +245,24 @@ def _render_bytes(v: dict) -> bytes:
         return f.read()
 
 
+YT_API = "https://www.googleapis.com/youtube/v3"
+
+
+def yt_marker(idempotency_key: str) -> str:
+    """A video tag (not shown on the Short) that ties an upload to its publish job."""
+    return f"pln{idempotency_key[:16]}"
+
+
+def _yt_state(item: dict) -> str:
+    proc = ((item.get("processingDetails") or {}).get("processingStatus") or "").lower()
+    up = ((item.get("status") or {}).get("uploadStatus") or "").lower()
+    if up in ("failed", "rejected", "deleted") or proc in ("failed", "terminated"):
+        return "failed"
+    if up == "processed" or proc == "succeeded":
+        return "published"
+    return "processing"
+
+
 class YouTubeAdapter(BaseAdapter):
     platform = "youtube"
     official_docs = ["https://developers.google.com/youtube/v3/docs/videos/insert",
@@ -252,11 +270,13 @@ class YouTubeAdapter(BaseAdapter):
     requirements = ["Google Cloud project with YouTube Data API v3", "OAuth scope https://www.googleapis.com/auth/youtube.upload",
                     "Quota: videos.insert is expensive; request quota increase", "Altered/synthetic content disclosure where applicable"]
     app_review_blockers = ["Uploads from unverified API projects are locked to private until the project passes Google's audit "
-                           "(set YOUTUBE_API_AUDITED=true once it has)"]
+                           "(mark YouTube ready on the Platforms page, or set YOUTUBE_API_AUDITED=true, once it has)"]
 
     def plan_requests(self, v, account, media_url, token="{TOKEN}"):
         # until Google audits the API project, YouTube makes every upload private whatever we ask, so ask for private
-        privacy = "public" if os.environ.get("YOUTUBE_API_AUDITED", "false").lower() == "true" else "private"
+        # (YOUTUBE_API_AUDITED=true, or YouTube marked ready on the Platforms page)
+        from ..platforms import audited
+        privacy = "public" if audited("youtube", self.db) else "private"
         return [HttpRequest("POST", "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
                             {"Authorization": f"Bearer {token}", "X-Upload-Content-Type": "video/mp4"},
                             {"snippet": {"title": (v.get("title") or v["hook"])[:100], "description": _caption(v)[:5000],
@@ -273,6 +293,7 @@ class YouTubeAdapter(BaseAdapter):
         video = _render_bytes(v)
         init = self.plan_requests(v, account, "", token)[0]
         init.headers["X-Upload-Content-Length"] = str(len(video))
+        init.json_body["snippet"]["tags"] = [yt_marker(idempotency_key)]  # how find_existing recognises it after a crash
         resp = self._send(init, "youtube start upload")
         where = next((val for k, val in (resp.headers or {}).items() if k.lower() == "location"), "")
         if not where:
@@ -285,28 +306,175 @@ class YouTubeAdapter(BaseAdapter):
         return PublishResult("published", vid_id, f"https://www.youtube.com/shorts/{vid_id}",
                              {"privacy": ((up.body or {}).get("status") or {}).get("privacyStatus", "")})
 
+    def status(self, account, platform_post_id):
+        """videos.list processingDetails + status: published once YouTube has processed it; failed when it was
+        rejected or failed processing."""
+        token = resolve_token(account["credential_ref"])
+        body = self._send(HttpRequest("GET", f"{YT_API}/videos?part=status,processingDetails&id={platform_post_id}",
+                                      {"Authorization": f"Bearer {token}"}, None, "video status"), "youtube status").body
+        items = (body or {}).get("items") or []
+        if not items:
+            raise AdapterError("validation", f"youtube status: video {platform_post_id} not found on the channel")
+        return PublishResult(_yt_state(items[0]), platform_post_id, f"https://www.youtube.com/shorts/{platform_post_id}", items[0])
+
+    def find_existing(self, account, idempotency_key):
+        """After a crash mid-upload: look through the channel's latest uploads for the tag publish() put on the video
+        (yt_marker). Found → that video; not found (or YouTube can't be asked) → None, so a person checks."""
+        try:
+            token = resolve_token(account["credential_ref"])
+            h = {"Authorization": f"Bearer {token}"}
+            ch = self._send(HttpRequest("GET", f"{YT_API}/channels?part=contentDetails&mine=true", h, None, "my channel"),
+                            "youtube channel").body
+            uploads = (((((ch or {}).get("items") or [{}])[0]).get("contentDetails") or {}).get("relatedPlaylists") or {}).get("uploads")
+            if not uploads:
+                return None
+            pl = self._send(HttpRequest("GET", f"{YT_API}/playlistItems?part=contentDetails&maxResults=25&playlistId={uploads}",
+                                        h, None, "latest uploads"), "youtube uploads").body
+            ids = [(i.get("contentDetails") or {}).get("videoId") for i in (pl or {}).get("items") or []]
+            ids = [i for i in ids if i]
+            if not ids:
+                return None
+            vids = self._send(HttpRequest("GET", f"{YT_API}/videos?part=snippet,status,processingDetails&id={','.join(ids)}",
+                                          h, None, "upload details"), "youtube videos").body
+        except AdapterError:
+            return None
+        mark = yt_marker(idempotency_key)
+        for it in (vids or {}).get("items") or []:
+            if mark in ((it.get("snippet") or {}).get("tags") or []):
+                return PublishResult(_yt_state(it), it["id"], f"https://www.youtube.com/shorts/{it['id']}", {"recovered": True, **it})
+        return None
+
+
+X_UPLOAD = "https://api.x.com/2/media/upload"
+X_CHUNK = 4 * 1024 * 1024  # 4 MB APPEND segments
+X_MAX_CHARS = 280
+
+
+def x_text(v: dict, limit: int = X_MAX_CHARS) -> str:
+    """The post text within X's 280 characters. Keeps one or two of the hashtags when there's room after the caption;
+    a caption that's too long is cut at a word (with an ellipsis), keeping one hashtag when that still leaves most of
+    the caption."""
+    cap = (v.get("caption") or "").strip()
+    low = cap.lower()
+    tags = [t for t in (v.get("hashtags") or []) if t and t.lower() not in low][:2]
+
+    def join(text: str, ts: list[str]) -> str:
+        return (text + ("\n\n" + " ".join(ts) if ts else "")).strip()
+
+    for n in (2, 1, 0):
+        out = join(cap, tags[:n])
+        if len(out) <= limit:
+            return out
+
+    def cut(text: str, room: int) -> str:
+        if len(text) <= room:
+            return text
+        head = text[:room - 1]
+        if " " in head[room // 2:]:
+            head = head[:head.rindex(" ")]
+        return head.rstrip(" ,.;:-") + "…"
+    if tags:
+        room = limit - len(tags[0]) - 2
+        if room >= int(limit * 0.6):
+            return join(cut(cap, room), tags[:1])
+    return cut(cap, limit)
+
+
+def _multipart(fields: dict, file_field: str, blob: bytes) -> tuple[bytes, str]:
+    import uuid
+    b = f"----pln{uuid.uuid4().hex}"
+    out = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{val}\r\n'.encode() for k, val in fields.items())
+    out += (f'--{b}\r\nContent-Disposition: form-data; name="{file_field}"; filename="blob"\r\n'
+            f"Content-Type: application/octet-stream\r\n\r\n").encode() + blob + f"\r\n--{b}--\r\n".encode()
+    return out, f"multipart/form-data; boundary={b}"
+
+
+def _x_media_id(body: dict) -> str:
+    d = (body or {}).get("data") or body or {}
+    return str(d.get("id") or d.get("media_id_string") or d.get("media_id") or "")
+
+
+def _x_processing(body: dict) -> dict:
+    d = (body or {}).get("data") or body or {}
+    return d.get("processing_info") or {}
+
 
 class XAdapter(BaseAdapter):
     platform = "x"
     official_docs = ["https://docs.x.com/x-api/posts/create-post", "https://docs.x.com/x-api/media/upload-media"]
     requirements = ["X developer project on a paid tier that permits posting volume", "OAuth 2.0 scopes tweet.write users.read media.write offline.access"]
     app_review_blockers = ["API access tier/cost must be approved by PLN"]
+    max_status_polls = 40
+    max_wait_s = 600
+
+    @staticmethod
+    def _sleep(seconds: float) -> None:  # tests replace this
+        time.sleep(seconds)
 
     def plan_requests(self, v, account, media_url, token="{TOKEN}"):
+        """Chunked media upload (INIT → APPEND 4 MB segments → FINALIZE → STATUS until succeeded), then the post."""
         h = {"Authorization": f"Bearer {token}"}
-        return [HttpRequest("POST", "https://api.x.com/2/media/upload", h, {"media_category": "tweet_video"}, "chunked media upload (INIT/APPEND/FINALIZE)"),
-                HttpRequest("POST", "https://api.x.com/2/tweets", h, {"text": v["caption"][:280], "media": {"media_ids": ["{MEDIA_ID}"]}}, "create post")]
+        return [HttpRequest("POST", X_UPLOAD, h, None, "media upload INIT",
+                            form_body={"command": "INIT", "media_type": "video/mp4", "total_bytes": "{FILE_SIZE}",
+                                       "media_category": "tweet_video"}),
+                HttpRequest("POST", X_UPLOAD, h, None, "media upload APPEND (multipart: command, media_id, segment_index, media; 4 MB chunks)"),
+                HttpRequest("POST", X_UPLOAD, h, None, "media upload FINALIZE",
+                            form_body={"command": "FINALIZE", "media_id": "{MEDIA_ID}"}),
+                HttpRequest("GET", f"{X_UPLOAD}?command=STATUS&media_id={{MEDIA_ID}}", h, None, "media upload STATUS (poll until succeeded)"),
+                HttpRequest("POST", "https://api.x.com/2/tweets", h, {"text": x_text(v), "media": {"media_ids": ["{MEDIA_ID}"]}}, "create post")]
+
+    def _upload_media(self, v: dict, token: str) -> str:
+        """Upload the finished render; returns the media id once X has processed it. Any failure raises: a video post
+        is never sent without its video."""
+        video = _render_bytes(v)
+        h = {"Authorization": f"Bearer {token}"}
+        init = self.plan_requests(v, {}, "", token)[0]
+        init.form_body = {**init.form_body, "total_bytes": str(len(video))}
+        mid = _x_media_id(self._send(init, "x media INIT").body)
+        if not mid:
+            raise AdapterError("retryable", "x media INIT: no media id in the answer")
+        for i, at in enumerate(range(0, len(video), X_CHUNK)):
+            body, ctype = _multipart({"command": "APPEND", "media_id": mid, "segment_index": str(i)}, "media", video[at:at + X_CHUNK])
+            self._send(HttpRequest("POST", X_UPLOAD, {**h, "Content-Type": ctype}, None, f"media upload APPEND {i}", data=body,
+                                   timeout=300), f"x media APPEND {i}")
+        fin = self._send(HttpRequest("POST", X_UPLOAD, h, None, "media upload FINALIZE",
+                                     form_body={"command": "FINALIZE", "media_id": mid}), "x media FINALIZE").body
+        info, waited = _x_processing(fin), 0.0
+        for _ in range(self.max_status_polls):
+            state = (info.get("state") or "succeeded") if info else "succeeded"
+            if state == "succeeded":
+                return mid
+            if state == "failed":
+                err = info.get("error") or {}
+                raise AdapterError("validation", f"x media processing failed: {err.get('message') or err.get('name') or info}")
+            wait = float(info.get("check_after_secs") or 2)
+            if waited + wait > self.max_wait_s:
+                break
+            self._sleep(wait)
+            waited += wait
+            st = self._send(HttpRequest("GET", f"{X_UPLOAD}?command=STATUS&media_id={mid}", h, None, "media upload STATUS"),
+                            "x media STATUS").body
+            info = _x_processing(st) or {"state": "succeeded"}
+        raise AdapterError("retryable", f"x media {mid}: still processing after {int(waited)} s")
+
+    @staticmethod
+    def _has_video(v: dict) -> bool:
+        edl = v.get("edl") or {}
+        return bool(v.get("render_path") or (edl.get("output") and edl.get("segments")))
 
     def publish(self, v, account, idempotency_key):
         token = resolve_token(account["credential_ref"])
-        req = self.plan_requests(v, account, "", token)[1]
+        req = self.plan_requests(v, account, "", token)[-1]
         if v.get("platform_media_id"):
             req.json_body["media"]["media_ids"] = [v["platform_media_id"]]
-        else:
+        elif self._has_video(v):
+            req.json_body["media"]["media_ids"] = [self._upload_media(v, token)]  # raises rather than post without it
+        else:  # a text post: there is no video for this one
             req.json_body.pop("media")
         d = self._send(req, "x create post").body.get("data", {})
         handle = account["username_normalized"]
-        return PublishResult("published", d.get("id", ""), f"https://x.com/{handle}/status/{d.get('id', '')}", d)
+        return PublishResult("published", d.get("id", ""), f"https://x.com/{handle}/status/{d.get('id', '')}",
+                             {**d, **({"media_ids": req.json_body["media"]["media_ids"]} if "media" in req.json_body else {})})
 
 
 class TwitchAdapter(BaseAdapter):
@@ -345,5 +513,5 @@ ADAPTERS = {a.platform: a for a in (LinkedInAdapter, FacebookPageAdapter, Instag
                                     YouTubeAdapter, XAdapter, TwitchAdapter)}
 
 
-def get_adapter(platform: str, transport=None, settings=None) -> BaseAdapter:
-    return ADAPTERS[platform](transport=transport, settings=settings)
+def get_adapter(platform: str, transport=None, settings=None, db=None) -> BaseAdapter:
+    return ADAPTERS[platform](transport=transport, settings=settings, db=db)

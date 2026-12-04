@@ -1,8 +1,9 @@
 """Factory gauge: one page that says whether the factory is running.
 
 Posts a day (live), the share approved by autopilot, hours from footage arriving to its first post, what's waiting,
-and followers per brand now vs a week ago. Only recorded numbers; anything missing shows as missing. Cost per post
-isn't recorded anywhere yet, so it isn't shown."""
+and followers per brand now vs a week ago, and cost per post: model calls and render minutes recorded in the window
+(pln_agent/cost.py, at the estimated prices in config/costs.json) over the live posts in it. Only recorded numbers;
+anything missing shows as missing."""
 from __future__ import annotations
 
 import statistics
@@ -52,7 +53,13 @@ def build(db: DB, days: int = 14, now: datetime | None = None) -> dict:
         followers.append({"account_id": aid, "brand_id": (accs.get(aid) or {}).get("brand_id", ""), "now": cur,
                           "week_ago": then, "change": (cur - then) if then is not None and cur is not None else None})
     n = len(jobs)
+    from .cost import summary
+    try:
+        spend = summary(db, since, now.replace(microsecond=0).isoformat())
+    except Exception:  # noqa: BLE001 — a missing table never takes the gauge down
+        spend = None
     return {
+        "cost": spend, "cost_per_post": round(spend["total_usd"] / n, 3) if spend and n else None,
         "days": days, "per_day": per_day, "posts": n, "avg_per_day": round(n / days, 1),
         "last7": sum(list(per_day.values())[-7:]),
         "autopilot_share": round(sum(1 for j in jobs if j["variant_id"] in auto) / n, 2) if n else None,

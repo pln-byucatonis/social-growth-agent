@@ -3,6 +3,7 @@ import os
 os.environ.setdefault("PLN_FOCUS_DISABLED", "1")  # most tests draft for every fixture account; focus tests opt in
 os.environ.setdefault("PLN_TREND_BRIEF_DISABLED", "1")  # the worker tick never fetches YouTube / markets in tests
 os.environ.setdefault("PLN_COMMUNITY_LLM_DISABLED", "1")  # community drafts use templates unless a test injects a model
+os.environ.setdefault("PLN_ENDCARDS_DISABLED", "1")  # render-length tests measure the edit; test_endcards opts in
 import tempfile
 from dataclasses import replace
 from datetime import date, datetime, timezone
@@ -59,3 +60,7 @@ def go_live(db, account_id, token_env="TEST_FAKE_TOKEN"):
     acc_mod.set_verification(db, account_id, "ownership_confirmed", "test")
     acc_mod.connect_credentials(db, account_id, f"env:{token_env}", "123456", "test")
     acc_mod.authorize_publishing(db, account_id, "test")
+    platform = (db.get("accounts", "account_id", account_id) or {}).get("platform") or ""
+    from pln_agent import platforms
+    if platforms.is_gated(platform):  # the platform's audit / API access is done too (Platforms page switch)
+        platforms.set_ready(db, platform, True, "test")
