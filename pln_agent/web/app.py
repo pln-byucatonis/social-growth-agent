@@ -275,17 +275,25 @@ def queue_bulk(request: Request, pick: list[str] = Form([]), decision: str = For
     except WorkflowError as e:
         return back(request, back_to, err=str(e))
 
+    def review_and_book(d: DB) -> tuple[dict, str]:
+        """Approvals book each post's next open slot, so nothing approved is left without a time."""
+        r = bulk_review(d, picks, name, decision, note)
+        if decision != "approve":
+            return r, ""
+        from ..runsheet import book, book_summary
+        return r, book_summary([book(d, settings, vid, name) for vid in r["done"]], settings.timezone)
+
     def work():
         own = DB(settings.database_url, init=False)
         try:
-            bulk_review(own, picks, name, decision, note)
+            review_and_book(own)
         except Exception as e:
             own.audit(name, "bulk_review_failed", "variants", "", {"error": str(e)[:300]})
 
     if len(picks) <= 10:  # small batches finish well inside the window: show the outcome right away
-        r = bulk_review(db(), picks, name, decision, note)
+        r, booked = review_and_book(db())
         skipped = "; ".join(f"{k.split(':')[-1]}: {v}" for k, v in list(r["skipped"].items())[:5])
-        return back(request, back_to, f"{decision.capitalize()}d {len(r['done'])} post(s)." +
+        return back(request, back_to, f"{decision.capitalize()}d {len(r['done'])} post(s)." + (f" {booked}." if booked else "") +
                     (f" Skipped {len(r['skipped'])}: {skipped}" if r["skipped"] else ""))
     threading.Thread(target=work, daemon=True, name="bulk-review").start()
     return back(request, back_to, f"Recording {decision} for {len(picks)} posts in the background — refresh in "
@@ -373,10 +381,28 @@ def do_edit(request: Request, vid: str, actor: str = Form(""), hook: str = Form(
 def do_approve(request: Request, vid: str, reviewer: str = Form(""), note: str = Form("")):
     try:
         name = who(request, reviewer)
-        r = approve(db(), vid, name, note)
-        return back(request, f"/variant/{vid}", f"Recorded approval by {name}: state={r['state']} ({len(r['approvers'])}/{r['needed']})")
+        from ..runsheet import approve_and_book
+        r = approve_and_book(db(), settings, vid, name, note)
+        if r.get("booked"):
+            return back(request, f"/variant/{vid}", f"Approved by {name} and booked for {r['slot'].strftime('%a %b %-d, %-I:%M %p')}."
+                        + (f" {r['moved']}" if r.get("moved") else ""))
+        return back(request, f"/variant/{vid}", f"Approval by {name} recorded ({len(r['approvers'])}/{r['needed']}). Not booked: {r['why']}")
     except WorkflowError as e:
         return back(request, f"/variant/{vid}", err=str(e))
+
+
+@app.post("/variant/{vid:path}/book")
+def do_book(request: Request, vid: str, actor: str = Form(""), back_to: str = Form("")):
+    """Give an approved post its account's next open slot."""
+    from ..runsheet import book
+    dest = back_to if back_to.startswith(("/runsheet", "/variant/")) else f"/variant/{vid}"
+    try:
+        r = book(db(), settings, vid, who(request, actor))
+    except WorkflowError as e:
+        return back(request, dest, err=str(e))
+    if r["booked"]:
+        return back(request, dest, f"Booked for {r['slot'].strftime('%a %b %-d, %-I:%M %p')}." + (f" {r['moved']}" if r.get("moved") else ""))
+    return back(request, dest, err=f"Not booked: {r['why']}")
 
 
 @app.post("/variant/{vid:path}/reject")
@@ -491,19 +517,20 @@ def do_writers_pick(request: Request, vid: str, i: int):
 
 
 @app.post("/variant/{vid:path}/recut")
-def do_recut(request: Request, vid: str):
+def do_recut(request: Request, vid: str, back_to: str = Form("")):
     """Send one post (back) through the editor and the critic."""
     d = db()
     v = d.get("variants", "variant_id", vid)
+    dest = back_to if back_to.startswith("/dropped") else f"/variant/{vid}"
     if not v or v["state"] not in ("in_review", "needs_fix", "archived", "recut"):
-        return back(request, f"/variant/{vid}", err="Only drafts can be re-cut.")
+        return back(request, dest, err="Only drafts can be re-cut.")
     t = dict(v.get("treatment") or {})
     t["recut"] = {"status": "pending", "from_state": v["state"], "pulled_at": now_iso(), "attempts": 0, "by": request.state.user or "dashboard"}
     d.update("variants", "variant_id", vid, {"state": "recut", "treatment": t, "updated_at": now_iso()})
     d.audit(request.state.user or "dashboard", "recut_requested", "variants", vid, {})
     if os.environ.get("PLN_TASK_RUNNER_PROJECT"):
         _kick_team_tasks()
-    return back(request, f"/variant/{vid}", "With the editor: it comes back to Approvals only if the critic passes it.")
+    return back(request, dest, "With the editor: it comes back to Approvals only if the critic passes it.")
 
 
 @app.post("/queue/recut-all")
@@ -715,6 +742,7 @@ def runsheet_page(request: Request, day: str = "", all: int = 0):
     for r in sheet["rows"]:  # play-in-place preview, with sound, before approving
         v = db().get("variants", "variant_id", r["variant_id"]) or {}
         r["render_url"] = _render_url(request, v) if v.get("render_status") == "rendered" else ""
+        r["caption"], r["hashtags"], r["post_type"] = v.get("caption") or "", v.get("hashtags") or [], v.get("post_type") or ""
         r["tiktok_settings"] = r.get("platform") == "tiktok" and not tiktok_chosen(v)  # a person picks these first
     from ..team_tasks import pins_for_day
     challenge_vids = {p["variant_id"] for p in pins_for_day(db(), d.isoformat(), settings.timezone)}
@@ -722,7 +750,10 @@ def runsheet_page(request: Request, day: str = "", all: int = 0):
     pinned = [r for r in props if r.get("pinned")]
     # what needs a decision: posts a team challenge pinned for the day; on days without any, the planner's proposals
     approve = pinned if challenge_vids else props
-    return page(request, "runsheet.html", s=sheet, day=d, today=today, prev=(d - timedelta(days=1)).isoformat(),
+    waiting = runsheet.approved_waiting(db(), settings, exclude={r["variant_id"] for r in sheet["rows"]},
+                                        accounts=None if all else set((sheet.get("focus") or {}).get("connected") or []) or None)
+    strip = runsheet.status_strip(db(), settings)
+    return page(request, "runsheet.html", s=sheet, day=d, today=today, prev=(d - timedelta(days=1)).isoformat(), waiting=waiting, strip=strip,
                 next=(d + timedelta(days=1)).isoformat(), approve=approve,
                 # the last background lock's result, unless this page load already carries a fresher one
                 bg=None if (request.query_params.get("msg") or request.query_params.get("err")) else bg_status("runsheet"),
@@ -737,13 +768,14 @@ INLINE_LOCK = 12  # more picks than this go to the background (the ops proxy giv
 
 
 @app.post("/runsheet/lock")
-def runsheet_lock(request: Request, pick: list[str] = Form([]), day: str = Form(""), actor: str = Form("")):
+def runsheet_lock(request: Request, pick: list[str] = Form([]), day: str = Form(""), actor: str = Form(""), one: str = Form("")):
     from .. import runsheet
     try:
         reviewer = who(request, actor)
     except WorkflowError as e:
         return back(request, f"/runsheet?day={day}", err=str(e))
-    picks = [tuple(p.split("|", 1)) for p in pick if "|" in p]
+    # a row's own "Approve & schedule" button locks just that post, whatever else is ticked
+    picks = [tuple(p.split("|", 1)) for p in ([one] if one else pick) if "|" in p]
     if not picks:
         return back(request, f"/runsheet?day={day}", err="Tick at least one post to lock in.")
 
@@ -776,6 +808,34 @@ def runsheet_unschedule(request: Request, vid: str = Form(...), day: str = Form(
     except WorkflowError as e:
         return back(request, f"/runsheet?day={day}", err=str(e))
     return back(request, f"/runsheet?day={day}", "Unscheduled — it's back to approved.")
+
+
+@app.get("/dropped", response_class=HTMLResponse)
+def dropped_page(request: Request, by: str = "", account: str = "", days: int = 14):
+    """Drafts taken out of review lately, with the reason, to restore or re-cut."""
+    from .. import tray
+    days = max(1, min(days, 60))
+    every = tray.dropped(db(), days=days)
+    rows = [r for r in every if (not by or r["by"] == by) and (not account or r["account_id"] == account)]
+    for r in rows[:60]:
+        v = db().get("variants", "variant_id", r["variant_id"]) or {}
+        r["render_url"] = _render_url(request, v) if v.get("render_status") == "rendered" else ""
+    import collections
+    return page(request, "dropped.html", rows=rows, by=by, account=account, days=days, total=len(every),
+                by_counts=collections.Counter(r["by"] for r in every).most_common(),
+                accounts=sorted({r["account_id"] for r in every if r["account_id"]}),
+                reasons=collections.Counter(r["why"][:90] for r in every).most_common(5))
+
+
+@app.post("/dropped/restore")
+def dropped_restore(request: Request, vid: str = Form(...), actor: str = Form(""), back_to: str = Form("/dropped")):
+    from .. import tray
+    dest = back_to if back_to.startswith("/dropped") else "/dropped"
+    try:
+        tray.restore(db(), vid, who(request, actor))
+    except WorkflowError as e:
+        return back(request, dest, err=str(e))
+    return back(request, dest, "Back in Approvals — its checks have been re-run.")
 
 
 @app.get("/health", response_class=HTMLResponse)

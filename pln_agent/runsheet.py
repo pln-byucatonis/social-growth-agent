@@ -11,7 +11,7 @@ needs a second approver stays in review and says so. Unscheduling puts a post ba
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .accounts import publish_eligibility
@@ -162,3 +162,122 @@ def unschedule(db: DB, vid: str, actor: str) -> None:
         db.update("schedules", "schedule_id", s["schedule_id"], {"state": "cancelled", "reason": f"unscheduled by {actor}"})
     db.update("variants", "variant_id", vid, {"state": "approved", "updated_at": now_iso()})
     db.audit(actor, "variant_unscheduled", "variants", vid, {})
+
+
+BOOK_LEAD_MINUTES = 20  # a booked post never lands sooner than this, so a reviewer can still unschedule it
+
+
+def next_open_slot(db: DB, settings: Settings, account_id: str, platform: str, now: datetime | None = None,
+                   days: int = 7) -> tuple[datetime, str]:
+    """The account's next posting window (learned, else the starting hypothesis) that is at least BOOK_LEAD_MINUTES
+    away and not within an hour of a post already scheduled there. schedule() still enforces the daily cap."""
+    from .calendar_planner import slot_hypotheses
+    from .publishing import account_slots
+    tz = ZoneInfo(settings.timezone)
+    now = (now or datetime.now(timezone.utc)).astimezone(tz)
+    earliest = now + timedelta(minutes=BOOK_LEAD_MINUTES)
+    slots, why = account_slots(db, account_id, platform, slot_hypotheses())
+    hhmm = sorted({s for s in slots if s}) or ["12:00"]
+    taken = [_local(s["slot_at"], tz) for s in db.all("schedules", "account_id=? AND state='scheduled'", [account_id])]
+    for d in range(days):
+        day = earliest.date() + timedelta(days=d)
+        for x in hhmm:
+            h, m = (int(p) for p in x.split(":")[:2])
+            t = datetime.combine(day, time(h, m), tz)
+            if t < earliest or any(abs((t - y).total_seconds()) < 3600 for y in taken):
+                continue
+            return t, why
+    return earliest, "no open window this week: first free moment"
+
+
+def book(db: DB, settings: Settings, vid: str, actor: str, now: datetime | None = None) -> dict:
+    """Schedule an approved post at its account's next open slot — but only where it would really post. An account
+    that can't publish live keeps the post approved (scheduling there would only rehearse it and use it up)."""
+    from .accounts import publish_eligibility
+    from .workflow import WorkflowError, kill_switch_on, schedule
+    v = db.get("variants", "variant_id", vid) or {}
+    if v.get("state") != "approved":
+        return {"booked": False, "why": f"post is {v.get('state') or 'missing'}, not approved"}
+    acc = db.get("accounts", "account_id", v["account_id"]) or {}
+    live, why_not = publish_eligibility(acc, settings, kill_switch_on(db)) if acc else (False, ["unknown account"])
+    if not live:
+        return {"booked": False, "why": "stays approved: " + "; ".join(why_not)}
+    t, why = next_open_slot(db, settings, v["account_id"], v.get("platform") or acc.get("platform", ""), now)
+    try:
+        job = schedule(db, vid, t, actor)
+    except WorkflowError as e:
+        return {"booked": False, "why": f"stays approved: {e}"}
+    at = datetime.fromisoformat(job["next_attempt_at"]).astimezone(ZoneInfo(settings.timezone))
+    db.audit(actor, "variant_booked", "variants", vid, {"slot_at": job["next_attempt_at"], "why_time": why})
+    return {"booked": True, "slot": at, "why": why, "moved": job.get("moved") or ""}
+
+
+def approve_and_book(db: DB, settings: Settings, vid: str, reviewer: str, note: str = "") -> dict:
+    """Approve, then book the next open slot, so an approval is never left without a time."""
+    from .workflow import approve
+    r = approve(db, vid, reviewer, note)
+    if r["state"] != "approved":
+        return {**r, "booked": False, "why": f"needs a second approver ({len(r['approvers'])}/{r['needed']})"}
+    return {**r, **book(db, settings, vid, reviewer)}
+
+
+def book_summary(results: list[dict], tz: str) -> str:
+    """One line for the flash message after approving several posts."""
+    booked = [r for r in results if r.get("booked")]
+    held = [r for r in results if not r.get("booked")]
+    parts = []
+    if booked:
+        first = min(r["slot"] for r in booked)
+        parts.append(f"{len(booked)} booked, first at {first.strftime('%a %-I:%M %p')}")
+    if held:
+        parts.append(f"{len(held)} not booked ({held[0]['why'][:140]})")
+    return "; ".join(parts)
+
+
+def approved_waiting(db: DB, settings: Settings, exclude: set[str] | frozenset = frozenset(),
+                     accounts: set[str] | None = None) -> list[dict]:
+    """Approved posts with no slot: they won't post until booked. accounts limits the list (None: every account)."""
+    from .accounts import publish_eligibility
+    from .workflow import kill_switch_on
+    ks = kill_switch_on(db)
+    accs = {a["account_id"]: a for a in db.all("accounts")}
+    out = []
+    for v in db.all("variants", "state='approved'", order="updated_at DESC"):
+        if v["variant_id"] in exclude or (accounts is not None and v["account_id"] not in accounts):
+            continue
+        acc = accs.get(v["account_id"])
+        live, why_not = publish_eligibility(acc, settings, ks) if acc else (False, ["unknown account"])
+        out.append({"variant_id": v["variant_id"], "account_id": v["account_id"], "hook": v.get("hook") or "",
+                    "post_type": v.get("post_type") or "", "updated_at": v.get("updated_at"), "live": live, "why_not": why_not})
+    return out
+
+
+def status_strip(db: DB, settings: Settings, now: datetime | None = None) -> dict:
+    """One line of truth above the run sheet: is anything actually going out, and what is stuck."""
+    now = now or datetime.now(timezone.utc)
+    tz = ZoneInfo(settings.timezone)
+    day_ago = (now - timedelta(hours=24)).isoformat()
+
+    def _t(x):
+        if not x:
+            return None
+        t = x if isinstance(x, datetime) else datetime.fromisoformat(str(x).replace("Z", "+00:00"))
+        return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(tz)
+    last = db.all("publish_jobs", "state='published' AND mode='live'", order="updated_at DESC", limit=1)
+    last_any = db.all("publish_jobs", "state IN ('published','simulated')", order="updated_at DESC", limit=1)
+    nxt = db.all("schedules", "state='scheduled' AND slot_at >= ?", [now.isoformat()], order="slot_at", limit=1)
+    failed = db.all("publish_jobs", "state='failed' AND updated_at >= ?", [day_ago], order="updated_at DESC", limit=50)
+    tasks = db.all("team_tasks", "status IN ('in_progress','waiting')", limit=500)
+    count = lambda where, p=(): (db.one(f"SELECT COUNT(*) AS n FROM variants WHERE {where}", list(p)) or {}).get("n") or 0  # noqa: E731
+    return {
+        "last_live": {"at": _t(last[0]["updated_at"]), "account_id": last[0]["account_id"], "permalink": last[0].get("permalink"),
+                      "variant_id": last[0]["variant_id"]} if last else None,
+        "last_any": {"at": _t(last_any[0]["updated_at"]), "mode": last_any[0]["mode"]} if last_any else None,
+        "next": {"at": _t(nxt[0]["slot_at"]), "account_id": nxt[0]["account_id"], "variant_id": nxt[0]["variant_id"]} if nxt else None,
+        "scheduled": (db.one("SELECT COUNT(*) AS n FROM schedules WHERE state='scheduled' AND slot_at >= ?", [now.isoformat()]) or {}).get("n") or 0,
+        "failed_24h": len(failed), "last_error": (failed[0].get("last_error") or "")[:160] if failed else "",
+        "working": len(tasks), "recutting": count("state='recut'"),
+        "backlog": count("state IN ('in_review','needs_fix')"), "approved_waiting": count(
+            "state='approved' AND variant_id NOT IN (SELECT variant_id FROM schedules WHERE state='scheduled')"),
+        "dropped_24h": count("state IN ('archived','rejected') AND updated_at >= ?", [day_ago]),
+    }
