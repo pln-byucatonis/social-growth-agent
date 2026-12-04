@@ -17,7 +17,7 @@ import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -754,14 +754,26 @@ def _render_url(request: Request, v: dict) -> str:
     """A playable URL for the post's finished render (presigned when it lives in S3)."""
     path = v.get("render_path") or ""
     if path.startswith("s3://"):
-        from ..media import resolve_media
-        return resolve_media(path)
+        # a stable link that signs a fresh S3 URL on every load, so a page left open doesn't end up with dead
+        # videos when the signature expires; the file name stays in it (templates tell video from image by it)
+        return base(request) + "/media/render/" + quote(path.rsplit("/", 1)[-1]) + "?v=" + quote(v["variant_id"], safe="")
     if path:
         try:
             return base(request) + "/renders/" + str(Path(path).relative_to(settings.render_dir))
         except ValueError:
             return ""
     return ""
+
+
+@app.get("/media/render/{name}")
+def media_render(v: str, name: str = ""):
+    """Redirect to a freshly signed URL for a post's finished render."""
+    row = db().get("variants", "variant_id", v)
+    path = (row or {}).get("render_path") or ""
+    if not path.startswith("s3://"):
+        raise HTTPException(404)
+    from ..media import resolve_media
+    return RedirectResponse(resolve_media(path), status_code=302, headers={"cache-control": "private, max-age=300"})
 
 
 @app.get("/runsheet", response_class=HTMLResponse)

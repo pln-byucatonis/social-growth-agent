@@ -71,3 +71,18 @@ class SteerTests(unittest.TestCase):
         page = self.c.get(f"/runsheet?day={(TODAY + timedelta(days=1)).isoformat()}&all=1").text
         if "Approve &amp; schedule" in page:
             self.assertIn("Rewrite with notes", page)
+
+
+class MediaLinkTests(unittest.TestCase):
+    def test_render_link_is_stable_and_redirects_to_a_fresh_signature(self):
+        from unittest import mock
+        from pln_agent.web import app as web
+        db, _ = make(packs=True)
+        web._db = db
+        v = db.all("variants", limit=1)[0]
+        db.update("variants", "variant_id", v["variant_id"], {"render_path": "s3://bucket/renders/x/video.mp4", "render_status": "rendered"})
+        url = web._render_url(mock.Mock(scope={"root_path": ""}, headers={}), db.get("variants", "variant_id", v["variant_id"]))
+        self.assertIn("/media/render/video.mp4?v=", url)
+        with mock.patch("pln_agent.media.resolve_media", return_value="https://s3.example/fresh"):
+            r = TestClient(web.app).get(url[url.index("/media/"):], follow_redirects=False)
+        self.assertEqual((r.status_code, r.headers["location"]), (302, "https://s3.example/fresh"))
