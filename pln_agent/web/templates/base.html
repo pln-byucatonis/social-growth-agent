@@ -99,11 +99,11 @@ video{max-width:100%;max-height:560px;border-radius:8px;background:#000}hr{borde
 {% if dry_run or not publishing_enabled %}<span class="chip info" title="Nothing is posted to live accounts until dry-run is off, publishing is enabled and the account is authorized.">Simulated publishing</span>{% else %}<span class="chip warn">● Live publishing</span>{% endif %}
 {% if user %}<span class="chip">{{ user }}</span>{% endif %}</div></div>
 {% if not embedded %}<nav class="nav">
-{% for g, items in [("Today", [("/", "Today"), ("/gauge", "Factory gauge"), ("/runsheet", "Run sheet"), ("/queue", "Approvals"), ("/dropped", "Dropped"), ("/autopilot", "Autopilot"), ("/community", "Community")]),
-  ("Plan", [("/briefs", "Briefs"), ("/growth", "Growth brief"), ("/voice", "Brand voice"), ("/calendar", "Calendar"), ("/cadence", "Cadence"), ("/experiments", "Experiments")]),
-  ("Content", [("/scout", "Scout"), ("/predct", "PREDCT"), ("/curation", "Curation"), ("/clipper", "Clipper"), ("/music", "Music"), ("/trends", "Trends"), ("/assets", "Assets"), ("/creative", "Creative DB")]),
-  ("Insight", [("/intelligence", "Audience"), ("/competitors", "Competitors"), ("/knowledge", "Knowledge"), ("/migration", "WPL → Putt Tour")]),
-  ("Team", [("/team", "Agent Team")]), ("Admin", [("/health", "Health"), ("/accounts", "Accounts"), ("/audit", "Audit log"), ("/platforms", "Platforms")])] %}
+{% for g, items in [("Today", [("/", "Today"), ("/runsheet", "Run sheet"), ("/queue", "Approvals"), ("/community", "Community"), ("/dropped", "Dropped")]),
+  ("Make", [("/briefs", "Briefs"), ("/clipper", "Clipper"), ("/calendar", "Calendar"), ("/scout", "Scout"), ("/predct", "PREDCT"), ("/curation", "Curation"), ("/trends", "Trends"), ("/music", "Music"), ("/assets", "Assets")]),
+  ("Results", [("/growth", "Growth brief"), ("/gauge", "Factory gauge"), ("/experiments", "Experiments"), ("/intelligence", "Audience"), ("/creative", "Creative DB"), ("/competitors", "Competitors"), ("/cadence", "Cadence"), ("/migration", "WPL → Putt Tour")]),
+  ("Setup", [("/accounts", "Accounts"), ("/platforms", "Platforms"), ("/autopilot", "Autopilot"), ("/controls", "Controls"), ("/voice", "Brand voice"), ("/team", "Agent Team"), ("/knowledge", "Knowledge")]),
+  ("Admin", [("/health", "Health"), ("/jobs", "Jobs"), ("/audit", "Audit log")])] %}
 <div class="grp"><span class="gl">{{ g }}</span>{% for href, name in items %}<a href="{{ base }}{{ href }}" class="{{ 'on' if (href == '/' and p.rstrip('/') == base) or (href != '/' and p.startswith(base ~ href)) }}">{{ name }}</a>{% endfor %}</div>{% endfor %}
 </nav>{% endif %}</div>
 <main>

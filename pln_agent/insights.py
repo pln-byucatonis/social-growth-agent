@@ -357,5 +357,10 @@ def snapshot_followers_due(db: DB, actor: str = "worker") -> dict | str:
     if db.kv_get("followers:last_day") == day:
         return "done today"
     db.kv_set("followers:last_day", day, actor)  # one attempt a day; failures are in the audit log and on the Accounts page
+    return snapshot_followers_counts(db, actor)
+
+
+def snapshot_followers_counts(db: DB, actor: str = "worker") -> dict:
+    """One snapshot now, summarised (the worker's daily job: pln_agent/jobs.py)."""
     r = snapshot_followers(db, actor=actor)
     return {"saved": len(r["saved"]), "errors": len(r["errors"])}

@@ -423,6 +423,18 @@ def run_due(db: DB, settings: Settings | None = None, now: datetime | None = Non
     if not due(db, now):
         return "not due"
     db.kv_set(FREQUENT_KEY, now.replace(microsecond=0).isoformat(), actor)
+    return run_frequent(db, now, transport, token_for, actor, llm)
+
+
+def every_min(db: DB) -> int:
+    """How often the frequent pass runs (the worker's job registry reads this every tick: pln_agent/jobs.py). From
+    config/community.json only: it isn't a team parameter, and config(db) would cost four settings reads a minute."""
+    return int(json.loads((CONFIG_DIR / "community.json").read_text()).get("frequent_every_min", 15))
+
+
+def run_frequent(db: DB, now: datetime | None = None, transport=None, token_for=None, actor: str = "worker", llm=None) -> dict:
+    """The frequent pass itself, no timing guard (the worker's job registry decides when it is due)."""
+    now = now or datetime.now(timezone.utc)
     r = ingest(db, transport, now, actor, token_for, days=int(config(db).get("frequent_post_days", 14)), incremental=True, llm=llm)
     return {k: v for k, v in r.items() if k in ("new", "errors", "llm_calls")}
 

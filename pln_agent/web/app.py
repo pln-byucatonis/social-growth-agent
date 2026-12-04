@@ -46,6 +46,7 @@ app = FastAPI(title="PLN Social Growth Agent", docs_url=None, redoc_url=None)
 templates = Jinja2Templates(directory=str(HERE / "templates"))
 from .ui import register as _register_ui  # noqa: E402
 fmt = _register_ui(templates, settings, lambda: db())
+from .jobs_routes import router as _jobs_router  # noqa: E402 — /jobs (worker job registry)
 settings.render_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/renders", StaticFiles(directory=str(settings.render_dir)), name="renders")
 _db: DB | None = None
@@ -214,8 +215,9 @@ def home(request: Request):
 @app.post("/kill")
 def kill(request: Request, state: str = Form(...), actor: str = Form(""), reason: str = Form("")):
     try:
-        set_kill_switch(db(), state == "on", who(request, actor), reason)
-    except WorkflowError as e:
+        from .. import controls
+        controls.set(db(), "kill_switch", state == "on", who(request, actor), reason, settings=settings)
+    except (WorkflowError, ValueError) as e:
         return back(request, "/", err=str(e))
     return back(request, "/", f"Emergency stop {state.upper()}")
 
@@ -954,8 +956,9 @@ def autopilot_page(request: Request):
 def autopilot_switch(request: Request, on: str = Form(""), actor: str = Form("")):
     from .. import autopilot as ap
     try:
-        ap.set_switch(db(), on == "1", who(request, actor))
-    except WorkflowError as e:
+        from .. import controls
+        controls.set(db(), ap.SWITCH, on == "1", who(request, actor), settings=settings)
+    except (WorkflowError, ValueError) as e:
         return back(request, "/autopilot", err=str(e))
     return back(request, "/autopilot", "Autopilot is on: switched-on lanes post on their own." if on == "1"
                 else "Autopilot is off: every post waits for a person.")
@@ -965,8 +968,9 @@ def autopilot_switch(request: Request, on: str = Form(""), actor: str = Form("")
 def autopilot_lane(request: Request, lane: str = Form(...), on: str = Form(""), actor: str = Form("")):
     from .. import autopilot as ap
     try:
-        ap.set_lane(db(), lane, on == "1", who(request, actor))
-    except WorkflowError as e:
+        from .. import controls
+        controls.set(db(), ap.LANE + lane, on == "1", who(request, actor), settings=settings)
+    except (WorkflowError, ValueError) as e:
         return back(request, "/autopilot", err=str(e))
     return back(request, "/autopilot", f"{lane.replace('|', ' · ')} is {'on' if on == '1' else 'off'}.")
 
@@ -1410,7 +1414,10 @@ def platforms_ready(request: Request, platform: str = Form(...), ready: str = Fo
     from .. import platforms
     _admin(request)
     try:
-        platforms.set_ready(db(), platform, ready == "1", who(request, actor))
+        from .. import controls
+        if not platforms.is_gated(platform):
+            raise ValueError(f"{platform} has no readiness switch")
+        controls.set(db(), platforms.key(platform), ready == "1", who(request, actor), settings=settings)
     except (ValueError, WorkflowError) as e:
         return back(request, "/platforms", err=str(e))
     label = platforms.GATED[platform]["label"]
@@ -1641,13 +1648,16 @@ def team_chat(request: Request, key: str, text: str = Form(...), thread: str = F
 @app.post("/team/agent/{key}/param")
 def team_param(request: Request, key: str, name: str = Form(...), value: str = Form(""), reset: str = Form(""),
                actor: str = Form("")):
-    from .. import team, team_params
+    from .. import controls, team
     _admin(request)
     try:
+        if key not in team.BY_KEY or name not in team.BY_KEY[key]["params"]:
+            raise ValueError(f"{key} has no parameter {name}")
+        ck = f"team:param:{key}:{name}"
         if reset:
-            team_params.clear(db(), key, name, who(request, actor))
+            controls.reset(db(), ck, who(request, actor), settings=settings)
             return back(request, f"/team/agent/{key}", f"{name} reset to default")
-        v = team.set_param(db(), key, name, value, who(request, actor))
+        v = controls.set(db(), ck, value, who(request, actor), settings=settings)
     except (KeyError, ValueError, WorkflowError) as e:
         return back(request, f"/team/agent/{key}", err=str(e))
     return back(request, f"/team/agent/{key}", f"{name} = {v} — used from the agent's next run")
@@ -1779,8 +1789,9 @@ def experiments_auto(request: Request, on: str = Form(""), actor: str = Form("")
     from .. import growth_lab as lab
     _admin(request)
     try:
-        lab.set_auto(db(), on == "1", who(request, actor))
-    except WorkflowError as e:
+        from .. import controls
+        controls.set(db(), lab.AUTO_KEY, on == "1", who(request, actor), settings=settings)
+    except (WorkflowError, ValueError) as e:
         return back(request, "/experiments", err=str(e))
     return back(request, "/experiments", "Auto-run is on: each week, accounts with no running test start their top suggestion."
                 if on == "1" else "Auto-run is off: tests start only when someone starts them.")
@@ -2193,16 +2204,24 @@ def audit(request: Request, actor: str = "", q: str = ""):
 
 @app.post("/internal/tick")
 def internal_tick(ops: int = 0):
-    """One worker pass (publisher + status poll; `?ops=1` also refreshes from the ops portal).
-    Called by EventBridge Scheduler: App Runner throttles CPU between requests, so a background
-    thread is not a reliable clock there."""
+    """One worker pass: every due job in pln_agent/jobs.py (publisher first; the ops portal refresh every 6 hours by
+    its own schedule, so `?ops=1` is accepted but no longer needed). Called by EventBridge Scheduler: App Runner
+    throttles CPU between requests, so a background thread is not a reliable clock there."""
     from ..worker import tick
     r = tick(db(), settings, bool(ops))
-    return {"ok": True, "planned": r["planned"], "publisher": r["publisher"],
-            "ops_clips": (r.get("ops_clips") or {}).get("imported")}
+    oc = r.get("ops_clips")
+    return {"ok": True, "planned": r.get("planner", r.get("planned", 0)), "publisher": r.get("publisher", []),
+            "ops_clips": oc.get("imported") if isinstance(oc, dict) else None,
+            "jobs": {k: (v if isinstance(v, str) else ("failed" if isinstance(v, dict) and "failed" in v else "ok"))
+                     for k, v in r.items()}}
 
 
 @app.get("/healthz")
 def healthz():
     return {"ok": True, "dry_run": settings.dry_run, "publishing_enabled": settings.publishing_enabled,
             "kill_switch": kill_switch_on(db()), "time": datetime.now(timezone.utc).isoformat()}
+
+
+app.include_router(_jobs_router)
+from .controls_routes import router as _controls_router  # noqa: E402 — Controls page (Sprint 4)
+app.include_router(_controls_router)

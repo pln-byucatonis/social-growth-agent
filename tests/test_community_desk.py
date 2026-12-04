@@ -140,19 +140,22 @@ class DeskTests(unittest.TestCase):
         self.assertGreater(r["new"], 0)
         self.assertEqual(cm.run_due(self.db, self.s, now=NOW + timedelta(minutes=10), transport=api), "not due")
         self.assertIsInstance(cm.run_due(self.db, self.s, now=NOW + timedelta(minutes=16), transport=api), dict)
-        # the worker tick calls it outside the 6-hour ops gate (inline on an in-memory database)
-        import inspect
-        from pln_agent import worker
-        src = inspect.getsource(worker._tick)
-        self.assertLess(src.index("start_community("), src.index("if do_ops"))
-        self.db.kv_set(cm.FREQUENT_KEY, "", "test")
+        # the worker runs it as its own job, outside the 6-hourly ops jobs, inline (no background thread)
+        from pln_agent import jobs
+        names = [j.name for j in jobs.JOBS]
+        job = jobs.get("community")
+        self.assertFalse(job.needs_ops or job.background)
+        self.assertLess(names.index("community"), names.index("ops_accounts"))
+        self.assertEqual(job.schedule.interval(self.db), 15)
+        self.db.kv_set(cm.FREQUENT_KEY, "", "test")  # read once as the job's last run: empty = never
         orig = cm.ingest
         seen = {}
         cm.ingest = lambda db, *a, **k: seen.update(k) or {"new": 0, "errors": {}, "llm_calls": 0}
         self.addCleanup(setattr, cm, "ingest", orig)
-        self.assertEqual(worker.start_community(self.db, self.s), {"new": 0, "errors": {}, "llm_calls": 0})
+        self.assertEqual(jobs.run_due(self.db, self.s, now=NOW, only=["community"]),
+                         {"community": {"new": 0, "errors": {}, "llm_calls": 0}})
         self.assertEqual((seen["days"], seen["incremental"]), (14, True))
-        self.assertEqual(worker.start_community(self.db, self.s), "not due")
+        self.assertEqual(jobs.run_due(self.db, self.s, now=NOW + timedelta(minutes=10), only=["community"]), {})
 
     # ---- model drafts + risk -----------------------------------------------------------------------
     def test_llm_draft_in_brand_voice(self):

@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block title %}Controls{% endblock %}{% block body %}
+{% macro val(r) %}{% if r.error %}<span class="chip bad" title="{{ r.error }}">unreadable</span>{% elif r.type == 'bool' %}<span class="chip {{ ('bad' if r.danger == 'high' and r.key in ('kill_switch',) else 'ok') if r.value else '' }}">{{ 'on' if r.value else 'off' }}</span>{% elif r.value == '' or r.value is none %}<span class="faint">—</span>{% else %}<b class="mono">{{ r.value }}</b>{% endif %}{% endmacro %}
+<div class="ph"><div class="t"><div class="eyebrow">Setup</div><h1>Controls</h1>
+<p>Every switch the desk runs on, in one place: what it does, its current value and default, and who changed it last. Each switch is still stored where its feature reads it, and every change (here or on the feature page) is logged below with the old and new value. {% if not admin %}Changes need an ops admin.{% endif %} Server settings are shown read-only.</p></div></div>
+<div class="kpis">{% for g in groups %}<div class="kpi"><div class="v">{{ g.rows|length }}</div><div class="l"><a href="#g-{{ g.group|lower }}">{{ g.group }}</a></div></div>{% endfor %}</div>
+{% for g in groups %}<div class="card flush" id="g-{{ g.group|lower }}"><div class="ch"><h2>{{ g.group }}</h2></div><div class="tw"><table class="stack"><thead><tr><th>Switch</th><th>Now</th><th>Default</th><th>Last changed</th><th></th></tr></thead><tbody>
+{% for r in g.rows %}<tr id="{{ r.key|replace(':', '-')|replace('|', '-') }}"><td style="min-width:240px"><b>{{ r.label }}</b>{% if r.danger == 'high' %} <span class="chip bad">danger</span>{% elif r.danger == 'medium' %} <span class="chip warn">careful</span>{% endif %}
+<span class="sub mono">{{ r.key }}</span><span class="sub">{{ r.description }}{% if r.extra.env_override %} <b>{{ r.extra.env_override }}=true is set on the server: treated as ready.</b>{% endif %}{% if r.page %} <a href="{{ base }}{{ r.page }}">Details</a>{% endif %}</span></td>
+<td class="nowrap">{{ val(r) }}{% if not r.is_default and not r.env %} <span class="faint small">changed</span>{% endif %}</td>
+<td class="nowrap small">{% if r.type == 'bool' %}{{ 'on' if r.default else 'off' }}{% elif r.default == '' %}—{% else %}{{ r.default }}{% endif %}</td>
+<td class="nowrap small">{% if r.env %}<span class="faint">server setting</span>{% elif r.changed %}{{ r.changed.by }}<span class="sub">{{ r.changed.at|ago }}</span>{% else %}<span class="faint">never</span>{% endif %}</td>
+<td class="act">{% if admin and r.editable %}<form method="post" action="{{ base }}/controls/set" class="inline"><input type="hidden" name="key" value="{{ r.key }}">
+{% if r.type == 'bool' %}<input type="hidden" name="value" value="{{ '0' if r.value else '1' }}">{% elif r.type == 'text' %}<input name="value" value="{{ r.value or '' }}" placeholder="(empty)" style="width:180px">{% else %}<input name="value" type="number" step="{{ '1' if r.type == 'int' else 'any' }}"{% if r.extra.min is not none %} min="{{ r.extra.min }}"{% endif %}{% if r.extra.max is not none %} max="{{ r.extra.max }}"{% endif %} value="{{ r.value }}" style="width:90px">{% endif %}
+{% if r.danger == 'high' %}<label class="small nowrap"><input type="checkbox" name="confirm" value="1" required> I understand</label>{% endif %}
+{% if r.key == 'kill_switch' %}<input name="reason" placeholder="Why" style="width:120px">{% endif %}
+{% if not user %}<input name="actor" placeholder="Your name" required style="width:110px">{% endif %}
+<button class="sm {{ 'danger' if r.type == 'bool' and ((r.value and r.key != 'kill_switch') or (not r.value and r.key == 'kill_switch')) else 'primary' }}">{% if r.type == 'bool' %}{{ 'Turn off' if r.value else 'Turn on' }}{% else %}Save{% endif %}</button>
+{% if r.type != 'bool' and r.type != 'text' and not r.is_default %}<button class="sm ghost" name="reset" value="1">Reset</button>{% endif %}</form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></div>{% endfor %}
+
+<div class="card flush" id="log"><div class="ch"><h2>Change log</h2><form method="get" action="{{ base }}/controls#log" class="inline"><select name="key"><option value="">Every switch</option>{% for k in keys %}<option {{ 'selected' if k == key }}>{{ k }}</option>{% endfor %}</select><button class="sm">Filter</button>{% if key %} <a class="btn ghost sm" href="{{ base }}/controls#log">Clear</a>{% endif %}</form></div>
+<div class="tw"><table class="stack"><thead><tr><th>When</th><th>Who</th><th>Switch</th><th>Old</th><th>New</th></tr></thead><tbody>
+{% for r in log %}<tr><td class="nowrap" title="{{ r.at }}">{{ r.at|when(true) }}<span class="sub">{{ r.at|ago }}</span></td><td>{{ r.actor }}</td>
+<td><a href="{{ base }}/controls?key={{ r.entity_id|urlencode }}#log">{{ (r.detail or {}).label or r.entity_id }}</a><span class="sub mono">{{ r.entity_id }}</span>{% if (r.detail or {}).reason %}<span class="sub">{{ r.detail.reason }}</span>{% endif %}</td>
+<td class="mono small">{{ (r.detail or {}).old }}</td><td class="mono small">{{ (r.detail or {}).new }}</td></tr>
+{% else %}<tr><td colspan="5"><div class="empty">No changes logged yet.</div></td></tr>{% endfor %}</tbody></table></div>
+<p class="faint small" style="padding:0 14px 10px">Older changes and every other action are in the <a href="{{ base }}/audit">audit log</a>.</p></div>
+{% endblock %}

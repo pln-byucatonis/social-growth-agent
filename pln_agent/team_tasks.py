@@ -638,28 +638,35 @@ def start(settings) -> str:
     renders go to the runner; otherwise everything runs in this thread (local / dev)."""
     if _lock.locked():
         return "already running"
-    project = _runner_project()
 
     def work():
         import logging
-        with _lock:
-            try:
-                own = DB(settings.database_url, init=False)
-                ops = DB(settings.ops_database_url, init=False) if settings.ops_database_url else None
-                if project:
-                    advance(own, settings, ops, kinds=tuple(k for k in ORDER if k not in COMPUTE_KINDS))
-                    ensure_for_adopted(own)
-                    from .recut import gate_new
-                    gate_new(own)  # new Reels wait for the editor and the critic on the runner
-                    if needs_compute(own):
-                        _start_runner(project)
-                else:
-                    advance(own, settings, ops)
-            except Exception:  # noqa: BLE001
-                logging.getLogger("pln_agent.team_tasks").exception("team task pass failed")
+        try:
+            run_pass(DB(settings.database_url, init=False), settings)
+        except Exception:  # noqa: BLE001
+            logging.getLogger("pln_agent.team_tasks").exception("team task pass failed")
 
     threading.Thread(target=work, daemon=True, name="pln-team-tasks").start()
     return "started"
+
+
+def run_pass(own: DB, settings) -> str:
+    """One pass, on the caller's thread (the worker's team_tasks job runs this; pln_agent/jobs.py). Raises on failure."""
+    if not _lock.acquire(blocking=False):
+        return "already running"
+    try:
+        project = _runner_project()
+        ops = DB(settings.ops_database_url, init=False) if settings.ops_database_url else None
+        if project:
+            advance(own, settings, ops, kinds=tuple(k for k in ORDER if k not in COMPUTE_KINDS))
+            ensure_for_adopted(own)
+            from .recut import gate_new
+            gate_new(own)  # new Reels wait for the editor and the critic on the runner
+            return _start_runner(project) if needs_compute(own) else "advanced"
+        advance(own, settings, ops)
+        return "advanced"
+    finally:
+        _lock.release()
 
 
 def run_runner(settings, max_minutes: int = 50, pause_s: int = 20, idle_passes: int = 3) -> dict:

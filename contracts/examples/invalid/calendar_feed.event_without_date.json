@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "source": "ops-events",
+  "events": [
+    {
+      "brand": "carjitsu",
+      "event_name": "CarJitsu Live: Miami",
+      "starts_at": "2026-12-13T00:00:00.000Z"
+    }
+  ]
+}

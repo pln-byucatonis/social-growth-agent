@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pln:growth-desk:contract:talent_handles:1",
+  "title": "Growth Desk talent handles",
+  "version": 1,
+  "description": "Athletes' social handles from the ops portal people records, rewritten whole on every edit. The writers may tag a person only when a person confirmed they are in the clip, and only with the handle listed here for that platform. A person entry that does not match is dropped on its own.",
+  "x-location": "s3://pln-dam/social-agent/talent/handles.json",
+  "x-writer": "ops portal: src/lib/services/content/photos/social-handles.ts (buildTalentHandlesExport)",
+  "x-reader": "social-growth-agent: pln_agent/talent_handles.py (refresh)",
+  "type": "object",
+  "required": ["version", "people"],
+  "properties": {
+    "version": {"const": 1},
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["person_id", "name", "handles"],
+        "properties": {
+          "person_id": {"type": "string", "minLength": 1, "description": "ops people.id, as text"},
+          "name": {"type": "string", "minLength": 1},
+          "aliases": {"type": "array", "items": {"type": "string"}},
+          "handles": {
+            "type": "object",
+            "description": "platform -> \"@handle\"; platforms today: instagram, tiktok, youtube, x, facebook",
+            "additionalProperties": {"type": "string", "pattern": "^@?[^\\s@]+$"}
+          }
+        }
+      }
+    }
+  }
+}

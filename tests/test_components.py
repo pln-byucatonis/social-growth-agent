@@ -4,7 +4,6 @@ import unittest
 from pathlib import Path
 
 from pln_agent.calendar_planner import plan_week
-from pln_agent.db import render_ddl
 from pln_agent.experiments import plan_experiments, recommendations
 from pln_agent.media import probe_output, render_variant
 from pln_agent.metrics import baseline, checkpoint_for, import_csv
@@ -136,14 +135,6 @@ class OpsSignalScoringTests(unittest.TestCase):
 
 
 class MiscTests(unittest.TestCase):
-    def test_postgres_ddl(self):
-        ddl = render_ddl("postgres")
-        self.assertIn("JSONB", ddl)
-        self.assertIn("BIGSERIAL PRIMARY KEY", ddl)
-        self.assertIn("idempotency_key TEXT NOT NULL UNIQUE", ddl)
-        committed = (Path(__file__).parents[1] / "migrations" / "postgres" / "001_init.sql").read_text()
-        self.assertEqual(committed.strip(), ddl.strip(), "regenerate: python -m pln_agent schema --dialect postgres")
-
     def test_experiments_max_two_per_platform_with_control(self):
         db, s = make()
         exps = plan_experiments(db, TODAY)

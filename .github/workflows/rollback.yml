@@ -1,0 +1,52 @@
+name: Rollback
+
+# Point ECR :latest at an earlier image and redeploy App Runner, then smoke test.
+# Actions -> Rollback -> Run workflow (branch main). `tag` is a build tag (git sha of an earlier
+# deploy, or manual-<timestamp>), `previous` (the image live before the last build), or a sha256: digest.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag or digest to restore (default: previous)"
+        required: true
+        default: previous
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'  # the role only trusts main
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: production-deploy  # shared with deploy.yml
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-1
+      SERVICE_ARN: arn:aws:apprunner:us-east-1:975050328168:service/pln-social-agent/0e6085f3b6064c968b0d0e9037b613d6
+      SERVICE_URL: https://mrcgdq8d2e.us-east-1.awsapprunner.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::975050328168:role/pln-social-agent-gh-deploy
+          aws-region: us-east-1
+          role-session-name: gh-rollback-${{ github.run_id }}
+      - name: Roll back
+        env:
+          TAG: ${{ inputs.tag }}
+        run: scripts/rollback.sh "$TAG"
+      - name: Summary
+        if: always()
+        env:
+          TAG: ${{ inputs.tag }}
+          RESULT: ${{ job.status }}
+        run: |
+          echo "### Rollback to \`$TAG\`: $RESULT (by $GITHUB_ACTOR)" >> "$GITHUB_STEP_SUMMARY"

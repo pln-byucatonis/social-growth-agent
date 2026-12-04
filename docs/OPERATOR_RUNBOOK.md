@@ -58,6 +58,87 @@ Social > Growth Desk.
 
 ## Deploy
 
-Agent: `git archive` origin/main → `s3://pln-social-agent-build-975050328168/src/agent-src.zip` → CodeBuild
-`pln-social-agent-build` → App Runner StartDeployment (auto-deploy is off). Tables are created on start.
+**Normally nothing to do: merge to `main` and it ships.** GitHub Actions `Deploy` (`.github/workflows/deploy.yml`):
+
+1. runs the full CI (`ci.yml`: unit tests in 8 shards + the suite on Postgres 16); red CI = no deploy
+   (the Postgres jobs only gate once the repository variable `PG_BLOCKING` is `true`);
+2. `git archive` of the merged commit → `s3://pln-social-agent-build-975050328168/src/agent-src.zip`;
+3. CodeBuild `pln-social-agent-build` (`deploy/buildspec.yml`) pushes ECR `pln-social-agent:<git sha>` and
+   `:latest`, and first copies the outgoing `:latest` to `:previous`;
+4. App Runner StartDeployment (auto-deploy stays off) and waits for the operation to SUCCEED;
+5. smoke test (`scripts/smoke.py`): `/healthz` 200 with `ok: true`, and `/internal/tick` refuses a keyless call;
+6. if step 4 or 5 fails it **rolls back automatically** to the image that was live before the run and
+   the job goes red (look at the run's log and summary).
+
+Deploys and rollbacks queue behind each other (never two at once); if several merges land while one deploys,
+only the newest is deployed next. Re-deploy main by hand: Actions → Deploy → Run workflow. Tables are created on start.
 Portal: Amplify builds `main` on merge.
+
+**PRs:** CI runs on every pull request and branch push; mark the `ci-ok` check as required on `main`.
+Shards are balanced from `scripts/test_timings.json`; after big test changes refresh it (time each module,
+write seconds per module) so shards stay even. New test modules are picked up automatically.
+
+### Roll back
+
+- **GitHub:** Actions → Rollback → Run workflow (branch `main`), `tag` = `previous` (the image live before the
+  last build), a git sha of an earlier deploy, or a `sha256:` digest. It re-points `:latest`, redeploys, smoke tests.
+- **Laptop** (AWS credentials for account 975050328168): `scripts/rollback.sh [previous|<sha>|sha256:…]`.
+- Pick a tag: `aws ecr describe-images --repository-name pln-social-agent --query
+  'reverse(sort_by(imageDetails,&imagePushedAt))[:15].[imagePushedAt,imageTags]' --output table`.
+- A rollback only swaps the image; it does not undo database migrations. Fix forward with a new merge.
+
+### If GitHub Actions is down (manual path)
+
+From a clean checkout of the commit to ship, with AWS credentials, region us-east-1:
+
+```bash
+git archive --format=zip -o /tmp/agent-src.zip HEAD
+aws s3 cp /tmp/agent-src.zip s3://pln-social-agent-build-975050328168/src/agent-src.zip
+aws codebuild start-build --project-name pln-social-agent-build \
+  --environment-variables-override name=IMAGE_TAG,value=$(git rev-parse HEAD),type=PLAINTEXT
+# wait for SUCCEEDED: aws codebuild batch-get-builds --ids <build id> --query 'builds[0].buildStatus'
+scripts/apprunner_deploy.sh          # StartDeployment + wait for SUCCEEDED
+python3 scripts/smoke.py https://mrcgdq8d2e.us-east-1.awsapprunner.com
+# bad? scripts/rollback.sh previous
+```
+
+Without the override the build is tagged `manual-<UTC timestamp>`. Run the tests first
+(`python -m unittest discover -s tests`, or one CI shard: `python scripts/test_shards.py --shards 8 --index 0 --run`).
+
+## Schema migrations (agent database `growth`)
+
+The Postgres schema is the numbered files in `migrations/postgres/` (`001_init.sql`, `002_additive_columns.sql`, ...).
+On start the app applies any file not yet recorded in `schema_migrations` (version, name, applied_at, checksum), in
+order, in one transaction under a Postgres advisory lock: a second instance starting at the same time waits, then
+finds nothing to do. If a file fails, the whole run rolls back and the app does not start (App Runner keeps the old
+version serving). SQLite (local dev, tests) still builds straight from `db.TABLES`.
+
+- **Never edit a migration that has been applied anywhere.** Its checksum is recorded; a changed file stops the
+  boot with "applied migration(s) were edited". Restore the file and put the change in a new one.
+- **To change the schema:** edit `db.TABLES` / `db.INDEXES`, then `python -m pln_agent migrate --make <name>` writes
+  the next numbered file (new tables, added columns, indexes; drops and type changes are listed as comments for you
+  to write by hand). Review it and commit both. `tests/test_migrations.py` fails while the two disagree.
+- No `CREATE INDEX CONCURRENTLY`, `VACUUM` or `ALTER TYPE ... ADD VALUE` (they cannot run in a transaction). A
+  migration waits at most 60 s for a table lock, then fails the boot rather than stall the live app.
+- **Check before a deploy:** `python -m pln_agent --db "$PLN_DATABASE_URL" migrate --status` (applied, pending,
+  edited files, and columns `db.TABLES` has that the database lacks; exit 1 if a file was edited) and
+  `migrate --dry-run` (what would run). `migrate` applies them by hand.
+- **Baseline:** production was built before numbered migrations. On its first start with this code the migrator
+  sees the tables but no `schema_migrations`, records `001_init` as applied without running it, then runs `002`,
+  which adds any column or index an older boot missed (and takes no locks when nothing is missing).
+
+## Contracts with the ops portal
+
+`contracts/` holds the JSON Schemas (draft 2020-12) for what the portal and the agent exchange: the media inbox
+sidecar, the calendar feed (`ops-events.json`), talent `handles.json`, the episode clip sidecar
+(`pln-episode-clip/1`), and `ops_db.json` (the portal tables and columns the agent reads, and the two it writes:
+`social_post.origin` and `social_post.media.growth`). The portal keeps identical copies. A reader skips a file that
+does not match and says why (Assets → inbox results, the calendar refresh result). To check a file by hand:
+
+    python scripts/contracts_check.py s3://pln-dam/social-agent/calendar/ops-events.json
+    python scripts/contracts_check.py s3://pln-dam/social-agent/media/inbox/
+    python scripts/contracts_check.py --list
+
+A change either side needs is a contract change: edit the schema here and in the portal in the same release, add
+an example to `contracts/examples/` (and a bad one to `contracts/examples/invalid/`). A breaking change is a new
+version file, read alongside the old one until the writer has moved.
