@@ -362,6 +362,42 @@ TABLES: dict[str, list[tuple[str, str, str]]] = {
         ("picked", "json", ""),  # clip ids made into drafts
         ("note", "text", ""),
     ],
+    # Auto-clipper (pln_agent/clipper.py): long-form footage (a full episode, event footage) to find 9:16 clips in.
+    "clip_masters": [
+        ("master_id", "text", "PRIMARY KEY"),
+        ("asset_id", "text", ""),  # the master's own asset (flagged probe.clip_master, never drafted whole)
+        ("path", "text", ""),  # s3:// or local media
+        ("brand_id", "text", ""),
+        ("event_name", "text", ""),
+        ("event_date", "text", ""),
+        ("duration_s", "real", ""),
+        ("rights", "json", ""),  # {pln_owned, license, owner, territory, music_cleared, confirmed_by}
+        ("people", "json", ""),  # [{name, verified}] as given for the whole master
+        ("transcript_path", "text", ""),  # optional .srt/.vtt for the whole master
+        ("source", "text", ""),  # manual | media-inbox | episode-inbox
+        ("status", "text", ""),  # pending | analysing | done | failed
+        ("error", "text", ""),
+        ("created_by", "text", ""),
+        ("created_at", "ts", ""),
+        ("analysed_at", "ts", ""),
+        ("stats", "json", ""),  # what the detector saw: windows, signals, vision, cut, rights
+    ],
+    "clip_candidates": [
+        ("candidate_id", "text", "PRIMARY KEY"),
+        ("master_id", "text", ""),
+        ("start_s", "real", ""),  # seconds of the master
+        ("end_s", "real", ""),
+        ("payoff_s", "real", ""),
+        ("signals", "json", ""),  # {loudness, scene, keywords, vision, parts, ...}
+        ("score", "real", ""),  # 0-100
+        ("what", "text", ""),
+        ("status", "text", ""),  # candidate | queued (to cut) | cut | promoted (drafted) | rejected
+        ("asset_id", "text", ""),  # the cut clip's asset
+        ("thumb_path", "text", ""),
+        ("error", "text", ""),
+        ("created_at", "ts", ""),
+        ("updated_at", "ts", ""),
+    ],
     # Music library (pln_agent/music.py): beds a person has heard and approved, with where each one came from.
     "music_beds": [
         ("bed_id", "text", "PRIMARY KEY"),
@@ -645,6 +681,7 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS ix_posts_account ON posts(account_id, published_at)",
     "CREATE INDEX IF NOT EXISTS ix_scout_source ON scout_moments(source_id, potential)",
     "CREATE INDEX IF NOT EXISTS ix_scout_brand ON scout_moments(brand_id, potential)",
+    "CREATE INDEX IF NOT EXISTS ix_clip_candidates_master ON clip_candidates(master_id, score)",
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_experiment_arms_variant ON experiment_arms(variant_id)",
     "CREATE INDEX IF NOT EXISTS ix_team_messages_thread ON team_messages(thread_id, id)",
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_team_tasks_action ON team_tasks(thread_id, action_index)",

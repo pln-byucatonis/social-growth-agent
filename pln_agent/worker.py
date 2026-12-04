@@ -32,7 +32,8 @@ def plan_new_clear_assets(db: DB, settings: Settings, limit: int = PLAN_PER_TICK
     # bar…) counts as planned too: otherwise the same few top clips come back every minute and the rest never get a turn
     since = (datetime.now(timezone.utc) - timedelta(days=REPLAN_DAYS)).replace(microsecond=0).isoformat()
     planned |= {r["asset_id"] for r in db.query("SELECT DISTINCT asset_id FROM editorial_packs WHERE created_at >= ?", [since])}
-    todo = [a for a in db.all("assets") if a["asset_id"] not in planned and evaluate(a).ok]
+    from .clipper import is_master  # a long-form master is clipped (clipper.py), never drafted whole
+    todo = [a for a in db.all("assets") if a["asset_id"] not in planned and not is_master(a) and evaluate(a).ok]
     todo.sort(key=lambda a: -max((m.get("intensity", 0) for m in (a.get("moments") or [])), default=0))
     for a in todo[:limit]:
         generate_pack(db, a["asset_id"], settings, actor="worker")

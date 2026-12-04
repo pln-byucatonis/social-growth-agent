@@ -43,14 +43,24 @@ def summarize_probe(p: dict | None) -> dict:
             "video_codec": v.get("codec_name"), "has_audio": a is not None}
 
 
-def detect_scenes(path: Path, threshold: float = 0.35, limit: int = 50) -> list[float]:
-    """Return scene-change timestamps (seconds) via FFmpeg's scene filter. Optional hook."""
-    if not shutil.which("ffmpeg") or not path.exists():
+def parse_scene_times(stderr: str) -> list[float]:
+    """Scene-change times from FFmpeg's showinfo output (`pts_time:12.34`)."""
+    return [float(m) for m in re.findall(r"pts_time:([0-9.]+)", stderr or "")]
+
+
+def detect_scenes(path: Path | str, threshold: float = 0.35, limit: int | None = 50, width: int | None = None,
+                  timeout: int = 300) -> list[float]:
+    """Return scene-change timestamps (seconds) via FFmpeg's scene filter. Optional hook.
+    `path` may be a local file or a URL (a presigned S3 link); `width` downscales first (much faster on long masters);
+    `limit=None` keeps every change."""
+    local = not str(path).startswith(("http://", "https://"))
+    if not shutil.which("ffmpeg") or (local and not Path(path).exists()):
         return []
-    proc = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(path), "-vf", f"select='gt(scene,{threshold})',showinfo",
-                           "-f", "null", "-"], capture_output=True, text=True, timeout=300)
-    ts = [float(m) for m in re.findall(r"pts_time:([0-9.]+)", proc.stderr)]
-    return ts[:limit]
+    vf = (f"scale={width}:-2," if width else "") + f"select='gt(scene,{threshold})',showinfo"
+    proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-an", "-vf", vf, "-f", "null", "-"],
+                          capture_output=True, text=True, timeout=timeout)
+    ts = parse_scene_times(proc.stderr)
+    return ts if limit is None else ts[:limit]
 
 
 def parse_caption_file(path: Path) -> list[dict]:
