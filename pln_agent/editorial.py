@@ -7,7 +7,6 @@ from datetime import date, datetime
 from .accounts import load_brands
 from .config import Settings
 from .db import DB, now_iso
-from .ingest import load_calendar
 from .llm import get_provider
 from .rights import evaluate
 from .routing import route_context_extras, routes_for_asset
@@ -32,7 +31,8 @@ def generate_pack(db: DB, asset_id: str, settings: Settings, today: date | None 
     if not asset:
         raise KeyError(asset_id)
     brands = {b["brand_id"]: b for b in load_brands()}
-    calendar = load_calendar(settings.content_calendar_csv)
+    from .calendar_feed import calendar as forward_calendar
+    calendar = forward_calendar(db, settings.content_calendar_csv)  # CSV + the ops feed (FAST airings, events)
     rights = evaluate(asset).as_dict()
     provider = get_provider(settings.llm_provider)
     routes, skipped = routes_for_asset(db, asset, include_extended)
