@@ -910,7 +910,9 @@ class DB:
                 self.execute(f"ALTER TABLE {table} ADD COLUMN {name} {types[ty]}{default}")
 
     def _sql(self, sql: str) -> str:
-        return sql.replace("?", "%s") if self.dialect == "postgres" else sql
+        # psycopg reads `%` as a placeholder marker, so a literal `%` (LIKE '%x%', modulo) must be
+        # doubled. SQLite and the Data API (named :pN params) take `%` as-is: psycopg only.
+        return sql.replace("%", "%%").replace("?", "%s") if self.dialect == "postgres" else sql
 
     def _adapt(self, params: Iterable[Any]) -> list:
         params = list(params)
@@ -1041,6 +1043,8 @@ class DB:
         """Multi-row INSERT (one round trip per chunk — matters on the Data API). All rows must share keys."""
         if not rows:
             return 0
+        if upsert_key:  # Postgres refuses one upsert that touches a key twice; the last row wins, as on SQLite
+            rows = list({r[upsert_key]: r for r in rows}.values())
         cols = list(rows[0])
         per = max(1, chunk_params // len(cols))
         for i in range(0, len(rows), per):
