@@ -66,6 +66,11 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
         from .ops_sources import import_new_clips
         out["new_clips"] = import_new_clips(db, ops, settings.ops_assets_bucket, actor="worker")
         out["intelligence"] = start_intelligence(settings)
+        try:  # mark our own posts in the ops social store so they join their daily numbers (pln_agent/ops_link.py)
+            from .ops_link import link
+            out["ops_link"] = link(db, ops)
+        except Exception as e:  # noqa: BLE001: e.g. the grant isn't in place yet
+            out["ops_link"] = {"error": str(e)[:200]}
         try:  # AI video sent from ops AI Tools (pln_agent/ai_inbox.py)
             from . import ai_inbox
             out["ai_inbox"] = ai_inbox.import_inbox(db, actor="worker")
