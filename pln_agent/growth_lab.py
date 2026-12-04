@@ -393,7 +393,7 @@ def assign(db: DB, experiment_id: str, actor: str = "growth-lab", limit: int = 4
 # ---- reading --------------------------------------------------------------------------------------
 
 def _arm_values(db: DB, e: dict) -> dict[str, list[float]]:
-    from .audience import _account_series, post_outcomes
+    from .audience import post_outcomes
     res, outcome = _res(e), outcome_of(e)
     start = res.get("started_at") or e["week_start"]
     vals: dict[str, list[float]] = {a: [] for a in res.get("arms") or {}}

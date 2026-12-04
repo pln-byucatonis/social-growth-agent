@@ -3,7 +3,7 @@ import unittest
 
 from pln_agent import scout
 from pln_agent.creative_director import RECIPES, use_cut
-from pln_agent.db import DB, now_iso
+from pln_agent.db import DB
 from pln_agent.workflow import approve
 
 from tests import fixtures_social as fx

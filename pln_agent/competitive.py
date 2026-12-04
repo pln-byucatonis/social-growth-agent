@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 from .adapters.base import HttpRequest, urllib_transport
 from .config import CONFIG_DIR
-from .db import DB, now_iso
+from .db import DB
 
 FIELDS = ("business_discovery.username({u}){{username,name,followers_count,media_count,"
           "media.limit(30){{id,caption,like_count,comments_count,timestamp,media_type,media_product_type,permalink}}}}")

@@ -4,11 +4,11 @@ import unittest
 from pathlib import Path
 
 from pln_agent.calendar_planner import plan_week
-from pln_agent.experiments import plan_experiments, recommendations
+from pln_agent.recommendations import recommendations
 from pln_agent.media import probe_output, render_variant
 from pln_agent.metrics import baseline, checkpoint_for, import_csv
 
-from tests.helpers import CJ, PUTT, SLAP, TODAY, make
+from tests.helpers import CJ, PUTT, SLAP, make
 
 FIX = Path(__file__).parent / "fixtures" / "synthetic_metrics.csv"
 
@@ -135,16 +135,6 @@ class OpsSignalScoringTests(unittest.TestCase):
 
 
 class MiscTests(unittest.TestCase):
-    def test_experiments_max_two_per_platform_with_control(self):
-        db, s = make()
-        exps = plan_experiments(db, TODAY)
-        by_p = {}
-        for e in exps:
-            if e.get("status") == "planned":
-                by_p[e["platform"]] = by_p.get(e["platform"], 0) + 1
-                self.assertTrue(e["control"] and e["treatment"])
-        self.assertTrue(all(n <= 2 for n in by_p.values()))
-
     def test_recommendations_cite_evidence(self):
         db, s = make()
         recs = recommendations(db)

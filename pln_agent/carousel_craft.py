@@ -22,7 +22,6 @@ The plan, the critic's scores and the format are kept on the post (treatment.car
 """
 from __future__ import annotations
 
-import json
 import re
 import tempfile
 from pathlib import Path

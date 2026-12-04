@@ -143,7 +143,7 @@ def propose_allocation(db: DB, board: list[dict], sup: dict) -> dict:
 
 
 def generate_brief(db: DB, actor: str = "chief-growth-officer", today: date | None = None, persist: bool = True) -> dict:
-    from .experiments import recommendations
+    from .recommendations import recommendations
     g = goals_for(db)
     today = today or datetime.now(timezone.utc).date()
     week = (today - timedelta(days=today.weekday())).isoformat()

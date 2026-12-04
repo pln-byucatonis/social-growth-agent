@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
-from ...experiments import recommendations
+from ...recommendations import recommendations
 from ...workflow import WorkflowError
 from .. import core
 from ..core import _render_url, back, bg_status, db, page, run_later, who

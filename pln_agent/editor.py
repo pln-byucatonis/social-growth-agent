@@ -20,7 +20,6 @@ import base64
 import io
 import json
 import re
-import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -178,7 +177,7 @@ def _brief(db: DB, v: dict, asset: dict, a: float, b: float, notes: str) -> str:
     parts = [f"Brand: {brand['name'] if brand else v.get('brand_id')}" + (f"\n{sport}" if sport else ""),
              f"Clip: {asset.get('title') or ''}. {asset.get('description') or ''}".strip(),
              f"Platform: {v.get('platform')} ({spec.get('min_s', 5)}-{spec.get('max_s', 60)} s allowed)",
-             f"The clip library's rough moments in this window (may be wrong):\n" + ("\n".join(moments) or "- none"),
+             "The clip library's rough moments in this window (may be wrong):\n" + ("\n".join(moments) or "- none"),
              f"You are looking at source {a:.1f}s to {b:.1f}s at {config().get('fps', FPS):g} frames a second."]
     from .voice import block as voice_rules
     rules = voice_rules(db, v.get("brand_id") or "", "cut")

@@ -1,59 +1,16 @@
-"""Weekly experiment planner + explainable strategy recommendations.
+"""Explainable strategy recommendations (home page, CGO brief, `pln recommend`).
 
-Max two experiments per platform per week, each with a control. Recommendations cite their evidence; when
-there isn't enough data the recommendation is to collect it, not to guess.
+Each recommendation cites its evidence; when there isn't enough data the recommendation is to collect it, not to guess.
+Experiments themselves live in growth_lab.py (the old weekly planner that was here wrote 'planned' rows growth_lab
+then treated as running, and is gone).
 """
 from __future__ import annotations
 
 import statistics
-import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
-from .calendar_planner import slot_hypotheses
 from .db import DB
 from .metrics import NORTH_STAR, post_performance
-
-MAX_PER_PLATFORM = 2
-
-
-def plan_experiments(db: DB, week_start: date, persist: bool = True) -> list[dict]:
-    exps = []
-    variants = [db.decode("variants", r) for r in db.query(
-        "SELECT variant_id, platform, account_id, series, score, hook_candidates FROM variants "
-        "WHERE state IN ('in_review','approved','scheduled')")]
-    by_platform: dict[str, list[dict]] = {}
-    for v in variants:
-        by_platform.setdefault(v["platform"], []).append(v)
-    slots = slot_hypotheses()
-    for platform, vs in sorted(by_platform.items()):
-        ns = NORTH_STAR.get(platform, {}).get("label", "north-star")
-        planned = []
-        with_alts = [v for v in vs if len(v.get("hook_candidates") or []) >= 2]
-        if len(vs) >= 2 and with_alts:
-            v = max(with_alts, key=lambda x: x["score"] or 0)
-            c, t = v["hook_candidates"][0], v["hook_candidates"][1]
-            planned.append({"variable": "hook_style", "account_id": v["account_id"], "control": f"{c['style']}: {c['text']}",
-                            "treatment": f"{t['style']}: {t['text']}",
-                            "hypothesis": f"'{t['style']}' hook beats '{c['style']}' on {ns} for {v['series'] or 'this series'}",
-                            "design": "alternate styles across consecutive posts in the same series; hold edit length and slot constant"})
-        if len(slots.get(platform, [])) >= 2 and len(vs) >= 2:
-            a, b = slots[platform][:2]
-            planned.append({"variable": "time_slot", "account_id": vs[0]["account_id"], "control": a, "treatment": b,
-                            "hypothesis": f"{b} slot outperforms {a} on {ns} (same series, similar assets)",
-                            "design": "alternate slots day by day; compare 24h checkpoint only"})
-        if not planned:
-            exps.append({"platform": platform, "status": "not_run",
-                         "reason": f"insufficient supply ({len(vs)} ready variants) for a controlled test"})
-            continue
-        for p in planned[:MAX_PER_PLATFORM]:
-            e = {"experiment_id": f"exp-{uuid.uuid4().hex[:8]}", "week_start": week_start.isoformat(), "platform": platform,
-                 "account_id": p["account_id"], "variable": p["variable"], "control": p["control"], "treatment": p["treatment"],
-                 "hypothesis": p["hypothesis"], "success_metric": NORTH_STAR.get(platform, {}).get("metric", ""),
-                 "status": "planned", "result": {"design": p["design"], "min_sample": "≥3 posts per arm before reading"}}
-            if persist:
-                db.insert("experiments", e)
-            exps.append(e)
-    return exps
 
 
 def _series_perf(db: DB) -> dict[tuple[str, str], list[tuple[str, float]]]:

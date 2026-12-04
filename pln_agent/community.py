@@ -617,12 +617,6 @@ OPEN = ("escalated", "needs_answer", "drafted", "approved", "hide_approved")
 UNANSWERED = ("escalated", "needs_answer", "drafted")
 
 
-def queue(db: DB, status: tuple[str, ...] = OPEN, limit: int = 200) -> list[dict]:
-    marks = ",".join("?" for _ in status)
-    return db.query(f"SELECT * FROM comments WHERE status IN ({marks}) ORDER BY priority, like_count DESC, created_at DESC",
-                    list(status))[:limit]
-
-
 def inbox(db: DB, status: tuple[str, ...] = OPEN, account: str = "", brand: str = "", platform: str = "", kind: str = "",
           risk: str = "", limit: int = 200) -> list[dict]:
     """The desk: filtered queue, each row with its thread context (post caption / link, the comment it answers)."""

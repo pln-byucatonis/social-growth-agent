@@ -308,7 +308,7 @@ class FacebookStrategist(Strategist):
             h = Hook(f"New to {L['noun']}? Start with this one.", p, "network_intro", 0.85, 0.7, 0.95)
             lines = [h.text, f"{L['noun']} is {L['what']}, one of the sports on the Pro League Network.",
                      _sentence(ctx.asset.get("description") or (p.description if p else "")),
-                     f"Seen this sport before? Tell us where you first found it.",
+                     "Seen this sport before? Tell us where you first found it.",
                      f"More from {L['noun']}: {ctx.canonical_handle}"]
         if ctx.upcoming_event:
             lines.append(f"Next up: {ctx.upcoming_event['event_name']} ({ctx.upcoming_event['date']}).")

@@ -6,7 +6,7 @@ from pathlib import Path
 import tests.fixtures_social as fx
 from pln_agent import moment_finder as mf
 from pln_agent import team
-from pln_agent.db import DB, now_iso
+from pln_agent.db import DB
 from pln_agent.ops_sources import import_ops_clips
 from tests.helpers import ROOT, make, test_db_url
 
@@ -39,7 +39,7 @@ class FinderTests(unittest.TestCase):
 
     def test_only_recordings_with_nothing_left(self):
         srcs = mf.exhausted(self.db)
-        self.assertEqual([s["media_path"] for s in srcs], [f"s3://pln-vod-library/PLNstudio/CarJitsu__2026-09-12.mp4"])
+        self.assertEqual([s["media_path"] for s in srcs], ["s3://pln-vod-library/PLNstudio/CarJitsu__2026-09-12.mp4"])
         v = self.db.all("variants", "asset_id=?", [self.aid])[0]
         self.db.update("variants", "variant_id", v["variant_id"], {"state": "recut", "treatment": {"recut": {"status": "pending"}}})
         self.assertEqual(mf.exhausted(self.db), [])  # still being worked on: not yet

@@ -50,7 +50,6 @@ def look(frames: dict, llm=None) -> dict:
     """{time: set(zones holding on-screen graphics)} from Claude looking at the frames; {} when unavailable."""
     import base64
     import io
-    import json
     if not frames:
         return {}
     try:

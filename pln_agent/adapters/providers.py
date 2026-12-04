@@ -494,21 +494,6 @@ class TwitchAdapter(BaseAdapter):
         raise AdapterError("blocked", "Twitch: schedule segments only; enable after channel OAuth")
 
 
-class SchedulingProviderAdapter(BaseAdapter):
-    """Fallback for an authorized third-party scheduler (configure SCHEDULER_API_BASE). Disabled by default."""
-    platform = "scheduler"
-    requirements = ["Signed agreement + API key with an authorized scheduling partner", "Each PLN account connected in that provider by an admin"]
-    app_review_blockers = ["No scheduling provider configured"]
-
-    def plan_requests(self, v, account, media_url, token="{TOKEN}"):
-        base = os.environ.get("SCHEDULER_API_BASE", "https://scheduler.example.invalid")
-        return [HttpRequest("POST", f"{base}/posts", {"Authorization": f"Bearer {token}"},
-                            {"profile": account["account_id"], "text": _caption(v), "media_url": media_url}, "create scheduled post")]
-
-    def publish(self, v, account, idempotency_key):
-        raise AdapterError("blocked", "scheduling provider not configured")
-
-
 ADAPTERS = {a.platform: a for a in (LinkedInAdapter, FacebookPageAdapter, InstagramAdapter, TikTokAdapter,
                                     YouTubeAdapter, XAdapter, TwitchAdapter)}
 

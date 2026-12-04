@@ -12,7 +12,7 @@ Creative      ── Viral Content Scout (scout.py) · Creative Director (creati
                  Video Production (media.py: FFmpeg, crop, captions, thumbnails, CDN)         core ✔
 Distribution  ── Publishing Strategist (calendar_planner.py + cadence.py) · Migration (migration.py)
                  Community Manager                                                            (not built)
-Optimization  ── Creative Intelligence DB (creative_db.py) · Experiments (experiments.py)     DB ✔, loop Phase 4
+Optimization  ── Creative Intelligence DB (creative_db.py) · Experiments (growth_lab.py)     DB ✔, loop Phase 4
 ```
 
 ## Phase 1 — Audience Intelligence, Creative Intelligence DB, Knowledge Engine

@@ -15,7 +15,6 @@ When Claude can't be reached, the bank is the fallback, minus anything used late
 """
 from __future__ import annotations
 
-import json
 import re
 
 from .db import DB, now_iso

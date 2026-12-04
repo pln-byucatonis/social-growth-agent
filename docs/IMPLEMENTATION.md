@@ -54,7 +54,7 @@
 | Dry-run simulation with exact request previews | ✅ Working | `simulated_receipts.json` |
 | LinkedIn / Facebook Page / Instagram / TikTok / X adapters | 🟡 Code ready, **not connected** | Request shapes follow current public docs; unverified against live APIs. LinkedIn needs a pre-uploaded video URN (binary upload step not wired) |
 | YouTube / Twitch adapters | 🟡 Preview only | YouTube byte upload is disabled until the OAuth project is verified; Twitch has schedule segments only (no clip upload API) |
-| Authorized scheduling-provider fallback | 🟡 Stub | Interface only; no provider chosen |
+| Authorized scheduling-provider fallback | ⛔ Removed | The unused stub adapter was deleted in Sprint 4 clean-up; add a real adapter if a provider is chosen |
 | Hosting renders at a public HTTPS URL (needed by Instagram/Facebook/TikTok pull) | ⛔ Blocked | Needs S3/CDN + `PLN_MEDIA_PUBLIC_BASE_URL` |
 | Analytics: manual CSV import, baselines, checkpoints, rates per 1k | ✅ Working | No real data imported; everything shows "unknown" |
 | Analytics API connectors | ⛔ Not built | Needs read scopes per platform (see LAUNCH_READINESS) |

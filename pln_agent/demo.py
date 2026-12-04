@@ -18,7 +18,7 @@ from .calendar_planner import plan_week, render_calendar_text
 from .config import ROOT, load_settings
 from .db import DB
 from .editorial import generate_pack
-from .experiments import plan_experiments, recommendations
+from .recommendations import recommendations
 from .ingest import scan_inbox
 from .media import render_variant
 from .reports import platform_report_text
@@ -204,12 +204,10 @@ def run_demo(out_dir: Path) -> dict:
         o.p(f"    {r['platform']:<9} legacy_followers={r['legacy_followers']} canonical_followers={r['canonical_followers']} "
             f"link_clicks={r['migration_link_clicks_from_legacy']}")
 
-    o.h("10) WEEKLY EXPERIMENTS + EXPLAINABLE RECOMMENDATIONS")
-    for e in plan_experiments(db, CALENDAR_START):
-        if e.get("status") == "not_run":
-            o.p(f"  {e['platform']:<9} not run: {e['reason']}")
-        else:
-            o.p(f"  {e['platform']:<9} {e['variable']:<10} control='{e['control'][:45]}' vs treatment='{e['treatment'][:45]}'")
+    o.h("10) EXPERIMENTS WORTH RUNNING + EXPLAINABLE RECOMMENDATIONS")
+    from .growth_lab import propose
+    for e in propose(db):
+        o.p(f"  {e['account_id']:<34} {e['variable']:<8} " + " vs ".join(f"{k}='{v[:40]}'" for k, v in e["arms"].items()))
     for r in recommendations(db, now=datetime(2026, 10, 22, tzinfo=timezone.utc)):
         o.p(f"  [{r['priority']}] {r['type']:<20} {r['text'][:150]}")
 

@@ -47,7 +47,7 @@ class AudienceIntelligenceTests(Base):
         k = audience.account_kpis(self.db, CJ_IG, days=28)
         self.assertTrue(k["last_post_at"])
         self.assertGreater(k["days_since_post"], 7)  # fixture posts are from summer 2026
-        from pln_agent.experiments import recommendations
+        from pln_agent.recommendations import recommendations
         gaps = [r for r in recommendations(self.db) if r["type"] == "posting_gap"]
         self.assertTrue(any("@carjitsu_championship" in r["text"] for r in gaps), gaps)
 

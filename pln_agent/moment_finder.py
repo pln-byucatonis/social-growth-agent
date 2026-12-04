@@ -19,7 +19,6 @@ kept in `moment_searches` and shown on the Approvals page.
 """
 from __future__ import annotations
 
-import json
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
