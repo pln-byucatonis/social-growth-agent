@@ -58,6 +58,11 @@ def _tick(db: DB, settings: Settings, do_ops: bool) -> dict:
         out["autopilot"] = autopilot.run(db, settings)
     except Exception as e:  # noqa: BLE001
         out["autopilot"] = {"error": str(e)[:200]}
+    try:  # running Growth Lab tests take new drafts into their arms as they arrive (throttled inside)
+        from . import growth_lab
+        out["experiments_assign"] = growth_lab.assign_due(db, "worker")
+    except Exception as e:  # noqa: BLE001
+        out["experiments_assign"] = {"error": str(e)[:200]}
     if do_ops and settings.ops_database_url:
         from .ops_sources import import_ops_accounts, import_ops_clips
         ops = DB(settings.ops_database_url, init=False)

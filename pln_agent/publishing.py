@@ -71,7 +71,20 @@ def learn_slots(db: DB, account_id: str, tz: str = "America/New_York", persist: 
 
 
 def account_slots(db: DB, account_id: str, platform: str, hypotheses: dict) -> tuple[list[str], str]:
-    """Slots the planner should use for this account, and why."""
+    """Slots the planner should use for this account, and why. A Growth Lab `post_time` winner comes first and
+    takes the losing time's place (settings_kv `slots:override:<account>`, written by growth_lab.feed)."""
+    slots, why = _account_slots(db, account_id, platform, hypotheses)
+    try:
+        ov = json.loads(db.kv_get(f"slots:override:{account_id}") or "{}")
+    except ValueError:
+        ov = {}
+    if not ov.get("slot"):
+        return slots, why
+    return ([ov["slot"]] + [s for s in slots if s not in (ov["slot"], ov.get("replaces"))],
+            f"Tested: {ov['slot']} beat {ov.get('replaces') or 'the other time'} in a timing experiment. " + why)
+
+
+def _account_slots(db: DB, account_id: str, platform: str, hypotheses: dict) -> tuple[list[str], str]:
     base = list(hypotheses.get(platform, []))
     raw = db.kv_get(f"slots:{account_id}")
     learned = (json.loads(raw).get("learned_slots") if raw else None) or []

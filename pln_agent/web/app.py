@@ -1670,8 +1670,25 @@ def experiments_page(request: Request):
                 cadence.append(peer_cadence.for_account(d, aid, tz=settings.timezone))
             except Exception as e:  # noqa: BLE001 — one account's data must not break the page
                 cadence.append({"account_id": aid, "error": str(e)[:160]})
-    return page(request, "experiments.html", exps=exps, counts=counts, proposals=lab.propose(d), accs=accs, bg=bg_status("experiments"),
-                outcomes=lab.RATE_OUTCOMES, cadence=cadence)
+    # legacy experiments.py plan rows (no mode) stay hidden: Growth Lab tests only
+    groups = {"running": [e for e in exps if e["status"] in ("running", "planned")],
+              "concluded": [e for e in exps if e["status"] == "concluded"],
+              "other": [e for e in exps if e["status"] not in ("running", "planned", "concluded")]}
+    return page(request, "experiments.html", exps=exps, groups=groups, counts=counts, proposals=lab.propose(d), accs=accs,
+                bg=bg_status("experiments"), outcomes=lab.RATE_OUTCOMES, cadence=cadence, auto=lab.auto_on(d),
+                auto_last=d.kv_get(lab.AUTO_LAST) or "", caption_styles=lab.CAPTION_STYLES)
+
+
+@app.post("/experiments/auto")
+def experiments_auto(request: Request, on: str = Form(""), actor: str = Form("")):
+    from .. import growth_lab as lab
+    _admin(request)
+    try:
+        lab.set_auto(db(), on == "1", who(request, actor))
+    except WorkflowError as e:
+        return back(request, "/experiments", err=str(e))
+    return back(request, "/experiments", "Auto-run is on: each week, accounts with no running test start their top suggestion."
+                if on == "1" else "Auto-run is off: tests start only when someone starts them.")
 
 
 @app.post("/experiments/cadence/{account_id}")

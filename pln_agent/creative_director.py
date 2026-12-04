@@ -95,6 +95,12 @@ def treat(db: DB, ctx, v: dict) -> dict:
     variants = duration_variants(ctx, p) if platform != "linkedin" else duration_variants(ctx, p)[:1]
     available = {x["label"] for x in variants if x["available"]}
     pick, why, refs = _evidence_pick(db, ctx.asset["brand_id"], platform, available)
+    from .growth_lab import tested
+    won = tested(db, (getattr(ctx, "account", None) or {}).get("account_id") or v.get("account_id") or "").get("cut") or {}
+    if won.get("winner_arm") in available:  # a controlled test on this very account outranks pooled evidence
+        pick, why = won["winner_arm"], (f"Growth Lab test on this account: cut {won['winner_arm']} beat {won.get('loser_arm')} "
+                                        f"by {won['lift']:.0%} (n={won['n_winner']} vs {won['n_loser']})")
+        refs = [*refs, won["experiment_id"]]
     if not pick:
         default = r["default"] if r["default"] in available else (sorted(available)[0] if available else None)
         pick = default
