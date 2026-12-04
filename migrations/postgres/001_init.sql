@@ -627,6 +627,27 @@ CREATE TABLE IF NOT EXISTS cadence (
   updated_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS llm_usage (
+  id BIGSERIAL PRIMARY KEY,
+  at TEXT,
+  model TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  purpose TEXT,
+  variant_id TEXT,
+  asset_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS render_usage (
+  id BIGSERIAL PRIMARY KEY,
+  at TEXT,
+  variant_id TEXT,
+  asset_id TEXT,
+  cut TEXT,
+  status TEXT,
+  seconds DOUBLE PRECISION
+);
+
 CREATE INDEX IF NOT EXISTS ix_variants_state ON variants(state);
 
 CREATE INDEX IF NOT EXISTS ix_variants_account ON variants(account_id);
@@ -660,4 +681,8 @@ CREATE INDEX IF NOT EXISTS ix_comments_created ON comments(created_at);
 CREATE INDEX IF NOT EXISTS ix_jobs_state ON publish_jobs(state, next_attempt_at);
 
 CREATE INDEX IF NOT EXISTS ix_sched_slot ON schedules(slot_at);
+
+CREATE INDEX IF NOT EXISTS ix_llm_usage_at ON llm_usage(at);
+
+CREATE INDEX IF NOT EXISTS ix_render_usage_at ON render_usage(at);
 

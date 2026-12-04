@@ -59,6 +59,14 @@ class AnthropicProvider:
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
             messages=[{"role": "user", "content": "SOURCE:\n" + json.dumps(source, indent=2)}],
         )
+        try:  # cost per post (pln_agent/cost.py); never breaks the call
+            from .cost import record_llm
+            u = getattr(resp, "usage", None)
+            record_llm(getattr(resp, "model", None) or self.model, getattr(u, "input_tokens", 0), getattr(u, "output_tokens", 0),
+                       purpose="copy_refine", variant_id=f"{ctx.asset.get('asset_id')}:{ctx.account.get('account_id')}",
+                       asset_id=ctx.asset.get("asset_id"))
+        except Exception:  # noqa: BLE001
+            pass
         if resp.stop_reason != "end_turn":  # refusal / max_tokens → keep template copy
             return variant
         data = json.loads(next(b.text for b in resp.content if b.type == "text"))

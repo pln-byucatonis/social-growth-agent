@@ -160,6 +160,8 @@ def write(db: DB, vid: str, actor: str = "writers-room", llm=None, notes: str = 
     from .workflow import edit_variant, refresh_validation
     call = llm or team._llm
     v = db.get("variants", "variant_id", vid)
+    from .cost import tagged
+    call = tagged(call, db, "writers_room", vid, v.get("asset_id"))  # cost per post
     original = (((v.get("treatment") or {}).get("writers_room") or {}).get("original")
                 or {"angle": "original", "hook": v.get("hook") or "", "caption": v.get("caption") or "", "cta": v.get("cta") or ""})
     facts = facts_for(db, v)

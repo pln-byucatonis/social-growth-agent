@@ -634,6 +634,27 @@ TABLES: dict[str, list[tuple[str, str, str]]] = {
         ("evidence", "json", ""),
         ("updated_at", "ts", ""),
     ],
+    # Cost per post: every model call's tokens (pln_agent/cost.py), tagged with the post it was for when known.
+    "llm_usage": [
+        ("id", "pk", ""),
+        ("at", "ts", ""),
+        ("model", "text", ""),
+        ("input_tokens", "int", ""),
+        ("output_tokens", "int", ""),
+        ("purpose", "text", ""),  # writers_room | editor | critic | copy_refine | ... (null = not tagged)
+        ("variant_id", "text", ""),
+        ("asset_id", "text", ""),
+    ],
+    # ... and every render's wall-clock seconds (render_variant).
+    "render_usage": [
+        ("id", "pk", ""),
+        ("at", "ts", ""),
+        ("variant_id", "text", ""),
+        ("asset_id", "text", ""),
+        ("cut", "text", ""),
+        ("status", "text", ""),
+        ("seconds", "real", ""),
+    ],
 }
 
 INDEXES = [
@@ -654,6 +675,8 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS ix_comments_created ON comments(created_at)",
     "CREATE INDEX IF NOT EXISTS ix_jobs_state ON publish_jobs(state, next_attempt_at)",
     "CREATE INDEX IF NOT EXISTS ix_sched_slot ON schedules(slot_at)",
+    "CREATE INDEX IF NOT EXISTS ix_llm_usage_at ON llm_usage(at)",
+    "CREATE INDEX IF NOT EXISTS ix_render_usage_at ON render_usage(at)",
 ]
 
 # Timestamps are stored as ISO-8601 TEXT on every backend: the engine compares and

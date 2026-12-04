@@ -215,6 +215,18 @@ def _on_ops_vertical(asset: dict, v: dict, cut: dict, settings: Settings) -> tup
 
 
 def render_variant(db: DB, variant_id: str, settings: Settings, actor: str = "renderer", cut: dict | None = None) -> dict:
+    """Render the post's EDL (or one Creative Director cut), timed for cost per post (render_usage)."""
+    import time as _time
+    from .cost import record_render
+    t0 = _time.monotonic()
+    r = _render_variant(db, variant_id, settings, actor, cut)
+    if r.get("status") in ("rendered", "render_failed"):  # ffmpeg ran: that's the compute that costs
+        v = db.get("variants", "variant_id", variant_id) or {}
+        record_render(db, variant_id, v.get("asset_id"), (cut or {}).get("label"), r["status"], _time.monotonic() - t0)
+    return r
+
+
+def _render_variant(db: DB, variant_id: str, settings: Settings, actor: str = "renderer", cut: dict | None = None) -> dict:
     """Render the post's EDL — or, with `cut` (a Creative Director duration variant), that cut into its own
     folder without touching the post's main render. Every render gets quality checks."""
     v = db.get("variants", "variant_id", variant_id)
