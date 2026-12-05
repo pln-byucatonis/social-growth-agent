@@ -160,7 +160,7 @@ def checks(db: DB, settings, now: datetime | None = None) -> list[dict]:
         if st.get("connected") and days is not None:
             soon = days < TOKEN_WARN_DAYS
             add("meta_token", not soon, "bad" if days <= 3 else "warn",
-                (f"Meta login expired" if days <= 0 else f"Meta login expires in {days:.0f} day{'s' if round(days) != 1 else ''}")
+                ("Meta login expired" if days <= 0 else f"Meta login expires in {days:.0f} day{'s' if round(days) != 1 else ''}")
                 if soon else f"Meta login good for {days:.0f} days",
                 "Reconnect Meta on Accounts before it lapses, or Instagram and Facebook posting and results stop."
                 if soon else "", "/accounts", days)

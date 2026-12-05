@@ -1,6 +1,6 @@
 """Run sheet: tomorrow's proposed posts by learned time, lock in (approve + schedule), unschedule."""
 import unittest
-from datetime import date, timedelta
+from datetime import timedelta
 
 from pln_agent import runsheet
 

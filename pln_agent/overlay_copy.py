@@ -15,7 +15,6 @@ When Claude can't be reached, the bank is the fallback, minus anything used late
 """
 from __future__ import annotations
 
-import json
 import re
 
 from .db import DB, now_iso
@@ -115,7 +114,8 @@ def write(db: DB, variant_id: str, llm=None, actor: str = "overlay-copy") -> dic
     hook = (ot[0]["text"] if ot else v.get("hook") or "").strip()
     out, why, by = {}, "", "claude"
     try:
-        call = llm or team._llm
+        from .cost import tagged
+        call = tagged(llm or team._llm, None, "overlay_copy")  # model + cost: config/models.json
         raw = call(SYSTEM, [{"role": "user", "content": PROMPT.format(
             platform=v.get("platform"), brand=v.get("brand_id"), what=ed.get("what_happens") or "unknown",
             payoff_at=ed.get("payoff_at_s"), payoff=(ed.get("payoff") or {}).get("what") or "",

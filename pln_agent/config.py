@@ -6,7 +6,6 @@ and the token itself is resolved only at publish time.
 """
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -82,7 +81,3 @@ def load_settings(env_file: Path | None = None) -> Settings:
     s.ops_assets_bucket = os.environ.get("PLN_OPS_ASSETS_BUCKET", s.ops_assets_bucket)
     s.agent_api_key = os.environ.get("PLN_AGENT_API_KEY", s.agent_api_key)
     return s
-
-
-def load_json_config(name: str) -> dict:
-    return json.loads((CONFIG_DIR / name).read_text())

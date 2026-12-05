@@ -1,9 +1,8 @@
 """Curation queue (pln_agent/curation.py): a person picks the moment; the editor and critic don't overrule it."""
-import json
 import unittest
 
 import tests.fixtures_social as fx
-from pln_agent import curation, editor, recut, team
+from pln_agent import curation, recut, team
 from pln_agent.db import DB
 from tests.helpers import make, test_db_url
 from tests.test_recut import CUT, GOOD, Model

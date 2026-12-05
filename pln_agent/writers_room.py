@@ -157,7 +157,7 @@ def _score(s: dict) -> float:
 def write(db: DB, vid: str, actor: str = "writers-room", llm=None, notes: str = "") -> dict:
     """Run the room for one post and apply the winner. Returns {status, pick, drafts}."""
     from . import team
-    from .workflow import edit_variant, refresh_validation
+    from .workflow import refresh_validation
     call = llm or team._llm
     v = db.get("variants", "variant_id", vid)
     from .cost import tagged

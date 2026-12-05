@@ -1,19 +1,21 @@
 """Controls page: every switch in one place, with its change log. Everyone can view; changes need an ops admin.
 
-Kept out of app.py (which is being split into route modules); included there with one `include_router` line.
+Included by pln_agent/web/app.py with the other route modules.
 """
 from __future__ import annotations
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
+from ... import controls
+from ...workflow import WorkflowError
+from .. import core as web
+
 router = APIRouter()
 
 
 @router.get("/controls", response_class=HTMLResponse)
 def controls_page(request: Request, key: str = ""):
-    from .. import controls
-    from . import app as web
     d = web.db()
     groups = controls.overview(d, web.settings)
     keys = sorted({r["entity_id"] for r in d.query(
@@ -25,9 +27,6 @@ def controls_page(request: Request, key: str = ""):
 @router.post("/controls/set")
 def controls_set(request: Request, key: str = Form(...), value: str = Form(""), confirm: str = Form(""),
                  reset: str = Form(""), reason: str = Form(""), actor: str = Form("")):
-    from .. import controls
-    from ..workflow import WorkflowError
-    from . import app as web
     web._admin(request)
     anchor = "/controls"  # back() appends ?msg=, so no #fragment here
     try:

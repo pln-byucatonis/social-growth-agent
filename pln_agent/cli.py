@@ -15,7 +15,7 @@ from .calendar_planner import plan_week, render_calendar_text
 from .config import ROOT, load_settings
 from .db import DB, render_ddl
 from .editorial import generate_pack
-from .experiments import plan_experiments, recommendations
+from .recommendations import recommendations
 from .ingest import scan_inbox, watch
 from .media import render_variant
 from .metrics import baseline, fmt, import_csv
@@ -208,9 +208,9 @@ def cmd_migration(args):
 
 
 def cmd_experiments(args):
-    db = _db(args)
-    start = date.fromisoformat(args.week) if args.week else date.today()
-    _p(plan_experiments(db, start))
+    """Tests worth starting now (growth_lab.propose; read-only, the same list the Experiments page shows)."""
+    from .growth_lab import propose
+    _p(propose(_db(args)))
 
 
 def cmd_recommend(args):
@@ -374,9 +374,7 @@ def main(argv=None):
     mg.add_argument("platform", nargs="?"), mg.add_argument("--proposal-id", dest="proposal_id")
     mg.add_argument("--decision"), mg.add_argument("--note"), mg.add_argument("--verbose", action="store_true")
     mg.set_defaults(fn=cmd_migration)
-    ex = sp.add_parser("experiments")
-    ex.add_argument("--week")
-    ex.set_defaults(fn=cmd_experiments)
+    sp.add_parser("experiments").set_defaults(fn=cmd_experiments)
     sp.add_parser("recommend").set_defaults(fn=cmd_recommend)
     rp = sp.add_parser("report")
     rp.add_argument("--json", action="store_true")

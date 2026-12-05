@@ -1,6 +1,6 @@
 """Growth Lab: arm assignment on unapproved drafts, reading with the evidence rule, write-back to PLN evidence."""
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from pln_agent import growth_lab as lab
 

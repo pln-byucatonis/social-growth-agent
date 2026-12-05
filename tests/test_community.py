@@ -4,7 +4,6 @@ import urllib.parse
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
-from pln_agent import accounts as acc_mod
 from pln_agent import community as cm
 from pln_agent import oauth
 from pln_agent.adapters.base import HttpResponse

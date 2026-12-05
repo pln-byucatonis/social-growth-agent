@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import math
 import statistics
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
 from .config import CONFIG_DIR
 from .db import DB, now_iso

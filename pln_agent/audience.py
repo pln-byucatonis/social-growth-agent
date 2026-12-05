@@ -18,7 +18,6 @@ from __future__ import annotations
 import json
 import statistics
 from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from .db import DB, now_iso
 from .metrics import checkpoint_for
@@ -440,11 +439,3 @@ def portfolio(db: DB, days: int = 28) -> list[dict]:
 
 def follower_trend(db: DB, account_id: str) -> list[tuple[str, float]]:
     return _account_series(db, account_id, "followers")
-
-
-def local_parts(published_at, tz: str) -> tuple[int | None, int | None]:
-    d = _dt(published_at)
-    if not d:
-        return None, None
-    d = d.astimezone(ZoneInfo(tz))
-    return d.hour, d.weekday()

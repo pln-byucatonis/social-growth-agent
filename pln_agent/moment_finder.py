@@ -19,7 +19,6 @@ kept in `moment_searches` and shown on the Approvals page.
 """
 from __future__ import annotations
 
-import json
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -158,7 +157,8 @@ def verify(brand_id: str, src: str, c: dict, frames_fn=_close_frames) -> tuple[b
     rules = RULES.split("Reply with JSON only")[0]
     content.append({"type": "text", "text": VERIFY_PROMPT.format(brand=brand_id, what=c.get("what") or "", sport=_sport(brand_id),
                                                                  rules=rules)})
-    res = _json(_llm(EDITOR_SYSTEM, [{"role": "user", "content": content}], 400))
+    from .cost import tagged
+    res = _json(tagged(_llm, None, "moment_verify")(EDITOR_SYSTEM, [{"role": "user", "content": content}], 400))
     return bool(res.get("readable")), (res.get("why") or "")[:200]
 
 
@@ -180,7 +180,8 @@ def survey(db: DB, brand_id: str, src: str, cands: list[dict], frames_fn=_frames
         raise FinderError("couldn't read frames from the recording")
     content.append({"type": "text", "text": PROMPT.format(brand=brand_id, sport=_sport(brand_id),
                                                           dropped="; ".join(dropped or []) or "nothing yet")})
-    res = _json(_llm(SYSTEM, [{"role": "user", "content": content}], 1800))
+    from .cost import tagged
+    res = _json(tagged(_llm, None, "moment_survey")(SYSTEM, [{"role": "user", "content": content}], 1800))
     seen = {int(x.get("c", 0)): x for x in res.get("candidates") or []}
     out = []
     for i, c in shown:

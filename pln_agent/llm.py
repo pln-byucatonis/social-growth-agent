@@ -40,9 +40,11 @@ class TemplateProvider:
 
 class AnthropicProvider:
     name = "anthropic"
-    model = "claude-opus-5-5"
+    model = "claude-opus-5-5"  # the default; the model used is config/models.json "copy_refine"
 
     def __init__(self):
+        from .models import model_for
+        self.model = model_for("copy_refine")
         import anthropic  # optional dependency; ImportError → caller falls back to templates
         self.client = anthropic.Anthropic()
 

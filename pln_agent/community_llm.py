@@ -69,12 +69,13 @@ class Drafter:
         self.budget = int(cfg.get("llm_max_calls_per_run", 40))
         self.calls = 0
 
-    def _call(self, system: str, prompt: str, max_tokens: int = 300) -> str:
+    def _call(self, system: str, prompt: str, max_tokens: int = 300, purpose: str = "community_draft") -> str:
         from . import team
+        from .cost import tagged
         if self.calls >= self.budget:
             raise RuntimeError("LLM budget for this pass used up")
         self.calls += 1
-        return (self._llm or team._llm)(system, [{"role": "user", "content": prompt}], max_tokens)
+        return tagged(self._llm or team._llm, None, purpose)(system, [{"role": "user", "content": prompt}], max_tokens)
 
     def wants(self, category: str, comment: dict) -> bool:
         if not self.on or category not in self.cfg.get("llm_categories", LLM_CATEGORIES) or self.calls + 2 > self.budget:
@@ -119,7 +120,8 @@ class Drafter:
         local = [f"says '{m.group(0)}'" for p in RISKY if (m := re.search(p, reply, re.I))]
         try:
             r = _json(self._call(RISK_SYSTEM, f"Allowed links: {json.dumps(list(links.values()))}\n"
-                                              f"Fan's comment: {(comment.get('text') or '')[:600]}\nReply: {reply}", 200))
+                                              f"Fan's comment: {(comment.get('text') or '')[:600]}\nReply: {reply}", 200,
+                                    "community_risk"))
             level = str(r.get("risk") or "").lower()
             reasons = [str(x)[:160] for x in (r.get("reasons") or [])][:4]
             if level not in ("low", "medium", "high"):
