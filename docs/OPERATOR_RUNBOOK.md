@@ -61,7 +61,8 @@ Social > Growth Desk.
 **Normally nothing to do: merge to `main` and it ships.** GitHub Actions `Deploy` (`.github/workflows/deploy.yml`):
 
 1. runs the full CI (`ci.yml`: unit tests in 8 shards + the suite on Postgres 16); red CI = no deploy
-   (the Postgres jobs only gate once the repository variable `PG_BLOCKING` is `true`);
+   the Postgres jobs gate too (set the repository variable `PG_BLOCKING=false` only as an emergency escape hatch).
+   Pull requests can't merge until the `ci-ok` check passes (required on `main` in the repository's branch rules);
 2. `git archive` of the merged commit → `s3://pln-social-agent-build-975050328168/src/agent-src.zip`;
 3. CodeBuild `pln-social-agent-build` (`deploy/buildspec.yml`) pushes ECR `pln-social-agent:<git sha>` and
    `:latest`, and first copies the outgoing `:latest` to `:previous`;

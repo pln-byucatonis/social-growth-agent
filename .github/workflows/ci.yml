@@ -57,12 +57,12 @@ jobs:
 
   postgres:
     # Same suite against Postgres 16 (helpers.test_db_url gives every test its own schema).
-    # Informational until main is green on Postgres (Dec 2026: ~26 tests fail there, mostly literal '%'
-    # in SQL passed to psycopg). Then set the repository variable PG_BLOCKING=true to make it gate merges/deploys.
+    # Gates merges and deploys like the unit jobs (production runs on Aurora Postgres). Emergency escape hatch:
+    # set the repository variable PG_BLOCKING=false to make these jobs informational again.
     name: postgres (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    continue-on-error: ${{ vars.PG_BLOCKING != 'true' }}
+    continue-on-error: ${{ vars.PG_BLOCKING == 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -112,6 +112,6 @@ jobs:
           PG: ${{ needs.postgres.result }}
           PG_BLOCKING: ${{ vars.PG_BLOCKING }}
         run: |
-          echo "unit: $UNIT, postgres: $PG (blocking: ${PG_BLOCKING:-false})"
+          echo "unit: $UNIT, postgres: $PG (blocking: $([ "$PG_BLOCKING" = "false" ] && echo false || echo true))"
           [ "$UNIT" = "success" ] || exit 1
-          if [ "$PG_BLOCKING" = "true" ] && [ "$PG" != "success" ]; then exit 1; fi
+          if [ "$PG_BLOCKING" != "false" ] && [ "$PG" != "success" ]; then exit 1; fi
